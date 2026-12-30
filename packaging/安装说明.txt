@@ -1,0 +1,53 @@
+FarisEDA 安装说明
+=================
+
+FarisEDA 是标准的 macOS 应用：安装就是把 FarisEDA.app 放进「应用程序」文件夹。
+它是用 Rust 编写的原生程序，所有依赖都已经打包在 FarisEDA.app 内部，
+不需要另外安装 Python、Rust 或任何其他软件。
+
+1. 安装（和安装 VS Code 一样）
+   双击打开 FarisEDA-*.dmg，按住 FarisEDA 拖到右边的 Applications 文件夹上松开。
+   系统会自动把应用复制到 /Applications/FarisEDA.app，安装完成。
+   之后点 DMG 窗口右上角的「推出」按钮（或按 ⌘E）即可。
+
+2. 启动
+   打开「启动台」或「访达 → 应用程序」，双击 FarisEDA。
+   首次打开会显示内置的示例板「LED Blinker」，可以直接体验选择、布线、DRC 和导出 Gerber。
+
+   如果出现「“FarisEDA” Not Opened / Apple could not verify “FarisEDA” is free of
+   malware…」提示，请点「Done」，不要点「Move to Trash」。
+   这是因为应用使用临时签名，未经过 Apple 公证，并不是检测到病毒。
+   把 FarisEDA 放进「应用程序」后，打开「终端」执行：
+       xattr -dr com.apple.quarantine /Applications/FarisEDA.app
+   然后再从「启动台」或「应用程序」打开即可。
+   要彻底消除该提示，需要 Apple Developer Program 的 Developer ID 签名与公证。
+
+3. 在桌面创建快捷方式（可选）
+   打开「访达 → 应用程序」，按住 ⌥⌘（Option + Command）把 FarisEDA 拖到桌面，
+   桌面就会生成一个指向 /Applications/FarisEDA.app 的快捷方式。
+
+4. 安装后文件都在哪里
+   - 应用本体：/Applications/FarisEDA.app（可随时移入废纸篓卸载）
+   - 界面设置（主题、网格、单位等）：~/Library/Application Support/FarisEDA/settings.json
+   - 电路板工程文件：*.fedproj（自己选择保存位置）
+
+5. 卸载
+   退出 FarisEDA，把 /Applications/FarisEDA.app 拖进废纸篓即可。
+   想彻底清除，再删除第 4 步中的设置文件。
+
+6. 基本用法
+   - 左侧「Footprint Library」选择封装（类别下拉框切换电阻、电容、LED、排针等），
+     双击或点「Place Footprint」，再在画布上点击放置。放置时按 R 旋转、F 翻面。
+   - 顶部工具栏切换工具：选择、布线（Route）、过孔、网络、测量、矩形/多边形板框。
+     布线时点有网络的焊盘开始，点击放置拐角，按 X 打过孔换层，点同一网络的焊盘结束。
+   - 右侧面板：Properties 查看/修改选中对象；Nets 管理网络（新建、重命名、删除）；
+     DRC 运行设计规则检查（F9），点击问题可定位到画布。
+   - 菜单 File → Export Gerber ZIP…（⌘E）把 F.Cu、B.Cu、丝印、阻焊、板框和钻孔
+     导出为一个 ZIP 压缩包。
+   - 菜单 View 可切换浅色/深色主题、mm/mil 单位、网格吸附和图层显示。
+   - 快捷键列表见菜单 Help → Keyboard Shortcuts。
+
+说明
+----
+- 仅支持 Apple 芯片（M1/M2/M3/M4，arm64）的 Mac。
+- 安装完成后即可删除 .dmg 文件。

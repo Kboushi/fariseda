@@ -1,0 +1,5 @@
+/target
+/build
+/dist
+*.png.bak
+.DS_Store

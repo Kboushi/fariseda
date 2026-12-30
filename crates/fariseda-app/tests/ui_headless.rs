@@ -1,0 +1,408 @@
+//! Headless UI tests: drive the full egui interface (panels, canvas, dialogs) through a real
+//! `egui::Context` without opening a window, and interact with the canvas using synthetic
+//! pointer / keyboard events.
+
+use eframe::egui::{
+    self, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2,
+};
+use fariseda_app::app::{
+    App, ConfirmState, ExportResultState, NetDialogState, NewBoardDialog, PendingAction, RightTab,
+    Sel, Tool,
+};
+use fariseda_app::theme::ThemeMode;
+use fariseda_core::geometry;
+use fariseda_core::library::get_def;
+
+struct Harness {
+    ctx: egui::Context,
+    app: App,
+    t: f64,
+}
+
+impl Harness {
+    fn new() -> Self {
+        let mut h = Harness {
+            ctx: egui::Context::default(),
+            app: App::new(None),
+            t: 0.0,
+        };
+        h.app.theme_mode = ThemeMode::Light;
+        h.frame(vec![]);
+        h.frame(vec![]);
+        h
+    }
+
+    fn frame(&mut self, events: Vec<Event>) {
+        self.t += 0.016;
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, 900.0))),
+            time: Some(self.t),
+            events,
+            ..Default::default()
+        };
+        let app = &mut self.app;
+        let _ = self.ctx.run(raw, |ctx| app.ui(ctx));
+    }
+
+    fn world_to_screen(&self, x: f64, y: f64) -> Pos2 {
+        self.app.w2s(x, y)
+    }
+
+    fn click(&mut self, p: Pos2) {
+        self.frame(vec![Event::PointerMoved(p)]);
+        self.frame(vec![Event::PointerButton {
+            pos: p,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        }]);
+        self.frame(vec![Event::PointerButton {
+            pos: p,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        }]);
+        self.frame(vec![]);
+    }
+
+    fn click_world(&mut self, x: f64, y: f64) {
+        let p = self.world_to_screen(x, y);
+        self.click(p);
+    }
+
+    fn key(&mut self, key: Key, modifiers: Modifiers) {
+        self.frame(vec![Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }]);
+        self.frame(vec![]);
+    }
+}
+
+fn fp_center(app: &App, reference: &str) -> (String, f64, f64) {
+    let fp = app
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.reference == reference)
+        .expect("footprint exists");
+    (fp.id.clone(), fp.x, fp.y)
+}
+
+fn pad_world(app: &App, reference: &str, num: &str) -> (f64, f64) {
+    let fp = app
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.reference == reference)
+        .expect("footprint exists");
+    let def = get_def(&fp.def_name).expect("def exists");
+    let pad = def
+        .pads
+        .iter()
+        .find(|p| p.num == num)
+        .expect("pad exists");
+    geometry::pad_center(fp, pad)
+}
+
+#[test]
+fn headless_ui_renders_all_states() {
+    let mut h = Harness::new();
+
+    for tool in Tool::ALL {
+        h.app.activate_tool(tool);
+        h.frame(vec![]);
+    }
+    h.app.activate_tool(Tool::Select);
+
+    for tab in [RightTab::Properties, RightTab::Nets, RightTab::Drc] {
+        h.app.right_tab = tab;
+        h.frame(vec![]);
+    }
+
+    h.app.theme_mode = ThemeMode::Dark;
+    h.frame(vec![]);
+    h.app.theme_mode = ThemeMode::Light;
+    h.frame(vec![]);
+
+    let id = h.app.board.footprints[0].id.clone();
+    h.app.set_selection(vec![Sel::Fp(id)]);
+    h.frame(vec![]);
+    h.app.set_selection(vec![]);
+
+    h.app.show_shortcuts = true;
+    h.frame(vec![]);
+    h.app.show_shortcuts = false;
+
+    h.app.show_about = true;
+    h.frame(vec![]);
+    h.app.show_about = false;
+
+    h.app.new_dialog = Some(NewBoardDialog {
+        name: "Test".to_string(),
+        w: 50.0,
+        h: 30.0,
+    });
+    h.frame(vec![]);
+    h.app.new_dialog = None;
+
+    h.app.open_board_setup();
+    assert!(h.app.setup_dialog.is_some());
+    h.frame(vec![]);
+    h.app.setup_dialog = None;
+
+    h.app.open_export_dialog();
+    assert!(h.app.export_dialog.is_some());
+    h.frame(vec![]);
+    h.app.export_dialog = None;
+
+    h.app.export_result = Some(ExportResultState {
+        path: std::path::PathBuf::from("/tmp/fariseda-test.zip"),
+        entries: vec![("F_Cu.gbr".to_string(), 1234, "copper top")],
+    });
+    h.frame(vec![]);
+    h.app.export_result = None;
+
+    h.app.net_dialog = Some(NetDialogState {
+        rename_id: None,
+        name: "NETX".to_string(),
+        error: None,
+    });
+    h.frame(vec![]);
+    h.app.net_dialog = None;
+
+    let net_id = h.app.board.nets[0].id.clone();
+    h.app.confirm_net_delete = Some(net_id);
+    h.frame(vec![]);
+    h.app.confirm_net_delete = None;
+
+    h.app.confirm_dialog = Some(ConfirmState {
+        action: PendingAction::NewBoard,
+        error: None,
+    });
+    h.frame(vec![]);
+    h.app.confirm_dialog = None;
+
+    h.app.error_dialog = Some(("Error".to_string(), "Something failed.".to_string()));
+    h.frame(vec![]);
+    h.app.error_dialog = None;
+}
+
+#[test]
+fn click_selects_and_drag_moves_footprint() {
+    let mut h = Harness::new();
+    let (r1_id, x0, y0) = fp_center(&h.app, "R1");
+    let center = h.world_to_screen(x0, y0);
+    h.click(center);
+    assert_eq!(h.app.selection, vec![Sel::Fp(r1_id.clone())]);
+
+    let from = h.world_to_screen(x0, y0);
+    let to = Pos2::new(from.x + 40.0, from.y - 20.0);
+    h.frame(vec![Event::PointerMoved(from)]);
+    h.frame(vec![Event::PointerButton {
+        pos: from,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    }]);
+    h.frame(vec![Event::PointerMoved(Pos2::new(from.x + 20.0, from.y - 10.0))]);
+    h.frame(vec![Event::PointerMoved(to)]);
+    h.frame(vec![Event::PointerButton {
+        pos: to,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    h.frame(vec![]);
+
+    let fp = h.app.board.footprint(&r1_id).unwrap();
+    assert_ne!((fp.x, fp.y), (x0, y0), "footprint should have moved");
+    assert!(fp.x > x0, "moved right: {} -> {}", x0, fp.x);
+    assert!(fp.y > y0, "moved up on screen (larger world y): {} -> {}", y0, fp.y);
+    assert!(h.app.dirty);
+    assert_eq!(h.app.undo_stack.len(), 1);
+
+    h.app.undo();
+    let fp = h.app.board.footprint(&r1_id).unwrap();
+    assert_eq!((fp.x, fp.y), (x0, y0));
+    h.app.redo();
+    assert!(h.app.board.footprint(&r1_id).unwrap().x > x0);
+}
+
+#[test]
+fn route_track_between_same_net_pads() {
+    let mut h = Harness::new();
+    let start = pad_world(&h.app, "J1", "1");
+    let end = pad_world(&h.app, "R1", "1");
+    let vcc = h
+        .app
+        .board
+        .nets
+        .iter()
+        .find(|n| n.name == "VCC")
+        .map(|n| n.id.clone())
+        .unwrap();
+
+    let tracks_before = h.app.board.tracks.len();
+    h.app.activate_tool(Tool::Route);
+    h.click_world(start.0, start.1);
+    assert!(h.app.canvas.route.is_some(), "route should be active after clicking a pad");
+    assert_eq!(h.app.active_net.as_deref(), Some(vcc.as_str()));
+
+    // invalid click on another-net or plain area keeps routing going
+    h.click_world(11.0, 4.0);
+    assert!(h.app.canvas.route.is_some());
+
+    h.click_world(end.0, end.1);
+    assert!(h.app.canvas.route.is_none(), "clicking same-net pad finishes the route");
+    let tracks_after = h.app.board.tracks.len();
+    assert!(tracks_after > tracks_before, "new tracks should be created");
+    for t in &h.app.board.tracks[tracks_before..] {
+        assert_eq!(t.net.as_deref(), Some(vcc.as_str()));
+    }
+    let last = h.app.board.tracks.last().unwrap();
+    assert!(
+        ((last.x2 - end.0).abs() < 1e-6 && (last.y2 - end.1).abs() < 1e-6)
+            || ((last.x1 - end.0).abs() < 1e-6 && (last.y1 - end.1).abs() < 1e-6),
+        "final track should end on the target pad"
+    );
+    // each routing click is its own undo step (same as the prototype)
+    h.app.undo();
+    assert!(h.app.board.tracks.len() < tracks_after);
+    while h.app.board.tracks.len() > tracks_before && !h.app.undo_stack.is_empty() {
+        h.app.undo();
+    }
+    assert_eq!(h.app.board.tracks.len(), tracks_before);
+}
+
+#[test]
+fn route_layer_switch_adds_via() {
+    let mut h = Harness::new();
+    let start = pad_world(&h.app, "J1", "1");
+    h.app.activate_tool(Tool::Route);
+    h.click_world(start.0, start.1);
+    assert!(h.app.canvas.route.is_some());
+    let vias_before = h.app.board.vias.len();
+    h.key(Key::X, Modifiers::NONE);
+    assert_eq!(h.app.board.vias.len(), vias_before + 1);
+    assert_eq!(h.app.current_layer, "B.Cu");
+    assert_eq!(h.app.canvas.route.as_ref().unwrap().layer, "B.Cu");
+    h.key(Key::Escape, Modifiers::NONE);
+    assert!(h.app.canvas.route.is_none());
+}
+
+#[test]
+fn via_and_net_and_place_tools() {
+    let mut h = Harness::new();
+
+    // Via tool
+    let net_id = h.app.board.nets[0].id.clone();
+    h.app.set_active_net(Some(net_id.clone()));
+    h.app.activate_tool(Tool::Via);
+    let vias = h.app.board.vias.len();
+    h.click_world(10.0, 4.0);
+    assert_eq!(h.app.board.vias.len(), vias + 1);
+    assert_eq!(h.app.board.vias.last().unwrap().net.as_deref(), Some(net_id.as_str()));
+
+    // Net tool: assign a pad to the active net, then toggle it off again
+    let target_fp = h
+        .app
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.reference == "J1")
+        .unwrap()
+        .id
+        .clone();
+    let pad = pad_world(&h.app, "J1", "2");
+    h.app.activate_tool(Tool::Net);
+    h.click_world(pad.0, pad.1);
+    assert_eq!(h.app.board.pad_net(&target_fp, "2").as_deref(), Some(net_id.as_str()));
+    h.click_world(pad.0, pad.1);
+    assert_eq!(h.app.board.pad_net(&target_fp, "2"), None);
+
+    // Place tool
+    let fps = h.app.board.footprints.len();
+    h.app.start_place("R_0603");
+    h.click_world(33.0, 19.0);
+    assert_eq!(h.app.board.footprints.len(), fps + 1);
+    let placed = h.app.board.footprints.last().unwrap();
+    assert_eq!(placed.def_name, "R_0603");
+    assert_eq!(placed.reference, "R2");
+    h.key(Key::Escape, Modifiers::NONE);
+    assert_eq!(h.app.tool, Tool::Select);
+
+    // Measure tool
+    h.app.activate_tool(Tool::Measure);
+    h.click_world(4.0, 4.0);
+    h.click_world(14.0, 4.0);
+    assert!(h.app.canvas.measure.is_some());
+    h.key(Key::Escape, Modifiers::NONE);
+    assert!(h.app.canvas.measure.is_none());
+}
+
+#[test]
+fn outline_poly_tool_enter_closes() {
+    let mut h = Harness::new();
+    h.app.activate_tool(Tool::OutlinePoly);
+    h.click_world(2.0, 2.0);
+    h.click_world(22.0, 2.0);
+    h.click_world(22.0, 12.0);
+    h.click_world(2.0, 12.0);
+    assert_eq!(h.app.canvas.poly_pts.len(), 4);
+    h.key(Key::Enter, Modifiers::NONE);
+    assert_eq!(h.app.board.outline.len(), 4);
+    assert_eq!(h.app.board.outline[0], [2.0, 2.0]);
+    assert_eq!(h.app.tool, Tool::Select);
+    assert!(h.app.undo_stack.len() >= 1);
+}
+
+#[test]
+fn keyboard_delete_undo_redo_and_select_all() {
+    let mut h = Harness::new();
+    let (r1_id, _, _) = fp_center(&h.app, "R1");
+    let fps = h.app.board.footprints.len();
+    let center = h.world_to_screen(16.0, 9.0);
+    h.click(center);
+    assert_eq!(h.app.selection, vec![Sel::Fp(r1_id)]);
+    h.key(Key::Delete, Modifiers::NONE);
+    assert_eq!(h.app.board.footprints.len(), fps - 1);
+    h.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.app.board.footprints.len(), fps);
+    h.key(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(h.app.board.footprints.len(), fps - 1);
+    h.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.app.board.footprints.len(), fps);
+
+    h.key(Key::A, Modifiers::COMMAND);
+    let expected = h.app.board.footprints.len()
+        + h.app.board.tracks.len()
+        + h.app.board.vias.len();
+    assert_eq!(h.app.selection.len(), expected);
+}
+
+#[test]
+fn escape_closes_dialog_and_shortcuts_open_export() {
+    let mut h = Harness::new();
+    h.app.show_about = true;
+    h.frame(vec![]);
+    h.key(Key::Escape, Modifiers::NONE);
+    assert!(!h.app.show_about);
+
+    h.key(Key::E, Modifiers::COMMAND);
+    assert!(h.app.export_dialog.is_some());
+    h.key(Key::Escape, Modifiers::NONE);
+    assert!(h.app.export_dialog.is_none());
+
+    h.key(Key::N, Modifiers::COMMAND);
+    assert!(h.app.new_dialog.is_some());
+    h.key(Key::Escape, Modifiers::NONE);
+    assert!(h.app.new_dialog.is_none());
+
+    h.key(Key::F9, Modifiers::NONE);
+    assert!(h.app.drc_issues.is_some());
+    assert_eq!(h.app.right_tab, RightTab::Drc);
+}
