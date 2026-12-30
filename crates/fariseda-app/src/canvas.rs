@@ -667,9 +667,12 @@ impl App {
                     dx = (dx / g).round() * g;
                     dy = (dy / g).round() * g;
                 }
-                if dx.abs() > 1e-12 || dy.abs() > 1e-12 {
+                let moved_now = dx.abs() > 1e-12 || dy.abs() > 1e-12;
+                // always reset to the pre-drag snapshot: dragging the cursor back to the press
+                // point snaps the movement delta to zero, which must also undo earlier frames
+                self.board = snapshot.clone();
+                if moved_now {
                     *moved = true;
-                    self.board = snapshot.clone();
                     let sel = self.selection.clone();
                     {
                         let board = &mut self.board;

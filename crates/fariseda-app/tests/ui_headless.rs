@@ -593,3 +593,92 @@ fn selected_track_moves_once_with_footprint() {
     );
     assert_eq!(h.app.undo_stack.len(), 1);
 }
+
+#[test]
+fn drag_out_and_back_restores_exactly() {
+    fn drag(h: &mut Harness, from: Pos2, to: Pos2) {
+        h.frame(vec![Event::PointerMoved(from)]);
+        h.frame(vec![Event::PointerButton {
+            pos: from,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        }]);
+        let mid = Pos2::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0);
+        h.frame(vec![Event::PointerMoved(mid)]);
+        h.frame(vec![Event::PointerMoved(to)]);
+        h.frame(vec![Event::PointerButton {
+            pos: to,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        }]);
+        h.frame(vec![]);
+    }
+    let mut h = Harness::new();
+    let (r1_id, x0, y0) = fp_center(&h.app, "R1");
+    let before = h.app.board.clone();
+    let z = h.app.canvas.zoom as f32;
+    let c0 = h.world_to_screen(x0, y0);
+    drag(&mut h, c0, Pos2::new(c0.x, c0.y + 0.5 * z));
+    let p1 = h.app.board.footprint(&r1_id).unwrap().clone();
+    println!("after drag down: ({}, {})", p1.x, p1.y);
+    assert_eq!((p1.x, p1.y), (x0, y0 - 0.5));
+    let c1 = h.world_to_screen(p1.x, p1.y);
+    drag(&mut h, c1, Pos2::new(c1.x, c1.y - 0.5 * z));
+    let p2 = h.app.board.footprint(&r1_id).unwrap().clone();
+    println!("after drag back: ({}, {})", p2.x, p2.y);
+    assert_eq!((p2.x, p2.y), (x0, y0));
+    for (a, b) in before.tracks.iter().zip(h.app.board.tracks.iter()) {
+        assert_eq!((a.x1, a.y1, a.x2, a.y2), (b.x1, b.y1, b.x2, b.y2));
+    }
+}
+
+#[test]
+fn drag_back_to_start_within_one_drag_restores() {
+    let mut h = Harness::new();
+    let (r1_id, x0, y0) = fp_center(&h.app, "R1");
+    let before = h.app.board.clone();
+    let z = h.app.canvas.zoom as f32;
+    let c0 = h.world_to_screen(x0, y0);
+    let down = Pos2::new(c0.x, c0.y + 0.5 * z);
+
+    h.frame(vec![Event::PointerMoved(c0)]);
+    h.frame(vec![Event::PointerButton {
+        pos: c0,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    }]);
+    h.frame(vec![Event::PointerMoved(Pos2::new(c0.x, c0.y + 0.25 * z))]);
+    h.frame(vec![Event::PointerMoved(down)]);
+    assert_eq!(
+        h.app.board.footprint(&r1_id).unwrap().y,
+        y0 - 0.5,
+        "moved one grid step down mid-drag"
+    );
+    // drag the cursor back to where the drag started, then release
+    h.frame(vec![Event::PointerMoved(Pos2::new(c0.x, c0.y + 0.25 * z))]);
+    h.frame(vec![Event::PointerMoved(c0)]);
+    h.frame(vec![Event::PointerButton {
+        pos: c0,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    h.frame(vec![]);
+
+    let fp = h.app.board.footprint(&r1_id).unwrap();
+    assert_eq!(
+        (fp.x, fp.y),
+        (x0, y0),
+        "returning the cursor to the press point must snap the footprint back"
+    );
+    for (a, b) in before.tracks.iter().zip(h.app.board.tracks.iter()) {
+        assert_eq!(
+            (a.x1, a.y1, a.x2, a.y2),
+            (b.x1, b.y1, b.x2, b.y2),
+            "attached tracks back at their original endpoints"
+        );
+    }
+}
