@@ -16,7 +16,8 @@ copper with vias, run a design rule check, and export a Gerber package.
   switches between `F.Cu` and `B.Cu`, click a pad on the same net to finish. Right-click / `Enter` /
   double-click ends the route; `Esc` cancels.
 - **Selection & editing** — click, shift-click, or drag a box; drag to move (grid-snapped), arrow keys
-  nudge one grid step (Shift = 5x), rotate, flip, delete; unlimited undo / redo.
+  nudge one grid step (Shift = 5x), rotate, flip, delete; dragging or nudging a footprint stretches the
+  tracks attached to its pads so the component stays wired up; unlimited undo / redo.
 - **Design rule check** — minimum track width, clearance, hole size and edge clearance; issues are listed
   in the DRC panel and marked on the canvas; clicking an issue selects it.
 - **Gerber export** — writes `F.Cu`, `B.Cu`, `F.SilkS`, `B.SilkS`, `F.Mask`, `B.Mask`, `Edge.Cuts`

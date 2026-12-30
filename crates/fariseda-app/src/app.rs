@@ -8,6 +8,7 @@ use fariseda_core::drc::{self, Issue};
 use fariseda_core::examples;
 use fariseda_core::geometry;
 use fariseda_core::gerber;
+use fariseda_core::library::get_def;
 use fariseda_core::model::{new_id, r4, Board, Net, COPPER_LAYERS};
 use fariseda_core::project::{load_project, save_project};
 use serde::{Deserialize, Serialize};
@@ -687,6 +688,7 @@ impl App {
         if self.selection.is_empty() {
             return;
         }
+        let snapshot = self.board.clone();
         let sel = self.selection.clone();
         self.apply_edit(|b| {
             for s in &sel {
@@ -720,6 +722,50 @@ impl App {
                 }
             }
         });
+        self.drag_attached_tracks(&snapshot, dx, dy);
+    }
+
+    /// Stretch tracks attached to pads of moved footprints: a track endpoint sitting on a pad
+    /// center in `snapshot` follows the pad by (dx, dy). Tracks selected alongside the footprint
+    /// have already been moved as a whole and are left alone.
+    pub fn drag_attached_tracks(&mut self, snapshot: &Board, dx: f64, dy: f64) {
+        let mut pads: Vec<Pt> = Vec::new();
+        for s in &self.selection {
+            if let Sel::Fp(id) = s {
+                if let Some(fp) = snapshot.footprint(id) {
+                    if let Some(def) = get_def(&fp.def_name) {
+                        for pad in &def.pads {
+                            pads.push(geometry::pad_center(fp, pad));
+                        }
+                    }
+                }
+            }
+        }
+        if pads.is_empty() {
+            return;
+        }
+        let on_pad = |x: f64, y: f64| {
+            pads.iter()
+                .any(|(px, py)| (x - px).abs() <= 1e-2 && (y - py).abs() <= 1e-2)
+        };
+        let selected = |id: &str| {
+            self.selection
+                .iter()
+                .any(|s| matches!(s, Sel::Track(t) if t == id))
+        };
+        for t in &mut self.board.tracks {
+            if selected(&t.id) {
+                continue;
+            }
+            if on_pad(t.x1, t.y1) {
+                t.x1 = r4(t.x1 + dx);
+                t.y1 = r4(t.y1 + dy);
+            }
+            if on_pad(t.x2, t.y2) {
+                t.x2 = r4(t.x2 + dx);
+                t.y2 = r4(t.y2 + dy);
+            }
+        }
     }
 
     pub fn delete_selection(&mut self) {

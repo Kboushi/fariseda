@@ -406,3 +406,190 @@ fn escape_closes_dialog_and_shortcuts_open_export() {
     assert!(h.app.drc_issues.is_some());
     assert_eq!(h.app.right_tab, RightTab::Drc);
 }
+
+fn on(point: (f64, f64), x: f64, y: f64) -> bool {
+    (point.0 - x).abs() <= 1e-3 && (point.1 - y).abs() <= 1e-3
+}
+
+#[test]
+fn drag_footprint_stretches_attached_tracks() {
+    let mut h = Harness::new();
+    let (r1_id, x0, y0) = fp_center(&h.app, "R1");
+    let p1 = pad_world(&h.app, "R1", "1");
+    let p2 = pad_world(&h.app, "R1", "2");
+    let before = h.app.board.clone();
+
+    let from = h.world_to_screen(x0, y0);
+    let to = Pos2::new(from.x + (2.0 * h.app.canvas.zoom) as f32, from.y);
+    h.frame(vec![Event::PointerMoved(from)]);
+    h.frame(vec![Event::PointerButton {
+        pos: from,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    }]);
+    h.frame(vec![Event::PointerMoved(Pos2::new(
+        from.x + h.app.canvas.zoom as f32,
+        from.y,
+    ))]);
+    h.frame(vec![Event::PointerMoved(to)]);
+    h.frame(vec![Event::PointerButton {
+        pos: to,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    h.frame(vec![]);
+
+    let fp = h.app.board.footprint(&r1_id).unwrap();
+    let dx = fp.x - x0;
+    let dy = fp.y - y0;
+    assert!(
+        (dx - 2.0).abs() < 1e-9 && dy.abs() < 1e-9,
+        "snapped +2mm drag expected, got ({dx}, {dy})"
+    );
+    assert_eq!(h.app.selection, vec![Sel::Fp(r1_id.clone())]);
+
+    let mut attached = 0;
+    for (old, new) in before.tracks.iter().zip(h.app.board.tracks.iter()) {
+        let e1 = if on((old.x1, old.y1), p1.0, p1.1) || on((old.x1, old.y1), p2.0, p2.1) {
+            dx
+        } else {
+            0.0
+        };
+        let e2 = if on((old.x2, old.y2), p1.0, p1.1) || on((old.x2, old.y2), p2.0, p2.1) {
+            dx
+        } else {
+            0.0
+        };
+        if e1 != 0.0 || e2 != 0.0 {
+            attached += 1;
+        }
+        assert!(
+            (new.x1 - (old.x1 + e1)).abs() < 1e-9 && (new.y1 - old.y1).abs() < 1e-9,
+            "track start should follow the moved pad: ({}, {}) -> ({}, {})",
+            old.x1,
+            old.y1,
+            new.x1,
+            new.y1
+        );
+        assert!(
+            (new.x2 - (old.x2 + e2)).abs() < 1e-9 && (new.y2 - old.y2).abs() < 1e-9,
+            "track end should follow the moved pad: ({}, {}) -> ({}, {})",
+            old.x2,
+            old.y2,
+            new.x2,
+            new.y2
+        );
+    }
+    assert_eq!(attached, 3, "R1.1 has two attached tracks, R1.2 has one");
+
+    let np1 = pad_world(&h.app, "R1", "1");
+    let np2 = pad_world(&h.app, "R1", "2");
+    assert!(h
+        .app
+        .board
+        .tracks
+        .iter()
+        .any(|t| on((t.x2, t.y2), np1.0, np1.1)));
+    assert!(h
+        .app
+        .board
+        .tracks
+        .iter()
+        .any(|t| on((t.x1, t.y1), np2.0, np2.1)));
+    for (a, b) in before.vias.iter().zip(h.app.board.vias.iter()) {
+        assert_eq!((a.x, a.y), (b.x, b.y), "vias are not pad-attached and stay put");
+    }
+
+    h.app.undo();
+    assert_eq!(h.app.board.footprint(&r1_id).unwrap().x, x0);
+    for (a, b) in before.tracks.iter().zip(h.app.board.tracks.iter()) {
+        assert_eq!(
+            (a.x1, a.y1, a.x2, a.y2),
+            (b.x1, b.y1, b.x2, b.y2),
+            "undo restores every track endpoint"
+        );
+    }
+}
+
+#[test]
+fn nudge_footprint_drags_attached_tracks() {
+    let mut h = Harness::new();
+    let (c1_id, x0, y0) = fp_center(&h.app, "C1");
+    let before = h.app.board.clone();
+    let g = h.app.grid_mm;
+
+    h.click_world(x0, y0);
+    assert_eq!(h.app.selection, vec![Sel::Fp(c1_id.clone())]);
+    h.key(Key::ArrowRight, Modifiers::NONE);
+
+    let fp = h.app.board.footprint(&c1_id).unwrap();
+    assert!((fp.x - (x0 + g)).abs() < 1e-9 && (fp.y - y0).abs() < 1e-9);
+
+    // the VCC stub that ended on C1.1 now ends on the moved pad, other end stays
+    let old_stub = before
+        .tracks
+        .iter()
+        .find(|t| on((t.x2, t.y2), 15.2, 17.0))
+        .expect("stub attached to C1.1");
+    let stub = h.app.board.tracks.iter().find(|t| t.id == old_stub.id).unwrap();
+    assert!(on((stub.x2, stub.y2), 15.2 + g, 17.0), "stub end follows C1.1");
+    assert!(
+        on((stub.x1, stub.y1), old_stub.x1, old_stub.y1),
+        "stub start (corner) stays"
+    );
+
+    // the GND track stretches between the moved pad and the fixed via
+    let gnd = h
+        .app
+        .board
+        .tracks
+        .iter()
+        .find(|t| on((t.x1, t.y1), 16.8 + g, 17.0) && on((t.x2, t.y2), 18.2, 17.0))
+        .expect("GND track from C1.2 to the via");
+    assert!(on((gnd.x1, gnd.y1), 16.8 + g, 17.0), "pad end follows C1.2");
+    assert!(on((gnd.x2, gnd.y2), 18.2, 17.0), "via end stays put");
+    for (a, b) in before.vias.iter().zip(h.app.board.vias.iter()) {
+        assert_eq!((a.x, a.y), (b.x, b.y));
+    }
+
+    h.app.undo();
+    assert_eq!(h.app.board.footprint(&c1_id).unwrap().x, x0);
+    for (a, b) in before.tracks.iter().zip(h.app.board.tracks.iter()) {
+        assert_eq!(
+            (a.x1, a.y1, a.x2, a.y2),
+            (b.x1, b.y1, b.x2, b.y2),
+            "undo restores every track endpoint"
+        );
+    }
+}
+
+#[test]
+fn selected_track_moves_once_with_footprint() {
+    let mut h = Harness::new();
+    let (c1_id, _, _) = fp_center(&h.app, "C1");
+    let before = h.app.board.clone();
+    let stub = before
+        .tracks
+        .iter()
+        .find(|t| on((t.x2, t.y2), 15.2, 17.0))
+        .unwrap()
+        .clone();
+    let g = h.app.grid_mm;
+
+    h.app
+        .set_selection(vec![Sel::Fp(c1_id.clone()), Sel::Track(stub.id.clone())]);
+    h.key(Key::ArrowRight, Modifiers::NONE);
+
+    let now = h.app.board.tracks.iter().find(|t| t.id == stub.id).unwrap();
+    assert!(
+        (now.x1 - (stub.x1 + g)).abs() < 1e-9,
+        "selected track start moved once"
+    );
+    assert!(
+        (now.x2 - (stub.x2 + g)).abs() < 1e-9,
+        "selected track end moved once, not shifted again as a pad-attached track"
+    );
+    assert_eq!(h.app.undo_stack.len(), 1);
+}

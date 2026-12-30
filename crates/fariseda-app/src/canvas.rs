@@ -704,6 +704,7 @@ impl App {
                             }
                         }
                     }
+                    self.drag_attached_tracks(snapshot, dx, dy);
                     self.invalidate_connectivity();
                 }
             }
