@@ -1,8 +1,31 @@
+<p align="center">
+  <img src="assets/icon.png" width="128" alt="FarisEDA icon">
+</p>
+
 # FarisEDA
 
 FarisEDA is a desktop EDA (Electronic Design Automation) app for PCB design, built from scratch in Rust.
 The first milestone (Phase 1) is a complete two-layer board editor: place footprints, assign nets, route
 copper with vias, run a design rule check, and export a Gerber package.
+
+## Screenshots
+
+![Main editor](assets/screenshots/app.png)
+
+*Main editor — built-in LED Blinker example board: footprint library and layer panel on the left, board
+canvas in the middle, properties panel on the right.*
+
+![Routing](assets/screenshots/route.png)
+
+*Routing with the Route tool — click a pad, click to add corners, `X` drops a via and switches layers.*
+
+![Dark theme](assets/screenshots/dark.png)
+
+*Dark theme.*
+
+![DRC](assets/screenshots/drc.png)
+
+*Design rule check — violations are listed in the DRC panel and marked on the canvas.*
 
 ## Features
 
@@ -26,6 +49,9 @@ copper with vias, run a design rule check, and export a Gerber package.
   "LED Blinker", new board from scratch, board setup (size, outline, rules).
 - **View options** — theme (system / light / dark), units (mm / mil), grid size, snap toggle, layer
   visibility.
+- **Languages** — English, 中文, 日本語, Deutsch, العربية, Français, Español, Русский. Follows the macOS
+  system language on first launch; switch at any time with **View → Language** (the choice is saved in
+  `settings.json`). Arabic is shaped and laid out right-to-left, with the side panels mirrored.
 
 ## Keyboard shortcuts
 
@@ -89,6 +115,8 @@ disk image `dist/FarisEDA-<version>-arm64.dmg`.
 FARISEDA_AUTOSHOT=/tmp/fariseda.png cargo run -p fariseda-app
 # or a specific state (dark, shortcuts, about, setup, new, export, netdlg, drc, fp, nets, route)
 FARISEDA_AUTOSHOT=/tmp/dark.png cargo run -p fariseda-app --example shot -- dark
+# prefix lang:<code> to render in another UI language (en, zh, ja, de, ar, fr, es, ru)
+FARISEDA_AUTOSHOT=/tmp/ar.png cargo run -p fariseda-app --example shot -- lang:ar:drc
 ```
 
 ## Project layout
@@ -98,6 +126,7 @@ crates/
   fariseda-core/   model, footprint library, geometry, connectivity, DRC, Gerber writer, project I/O
   fariseda-app/    eframe/egui desktop UI: canvas, panels, dialogs, theme; bin target `fariseda`
 packaging/         DMG build script and install notes
+assets/            app icon and README screenshots
 ```
 
 ## License
