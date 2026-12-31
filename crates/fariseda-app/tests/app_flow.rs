@@ -7,6 +7,7 @@ use fariseda_core::examples;
 fn fresh() -> App {
     let mut app = App::new(None);
     app.theme_mode = ThemeMode::Light;
+    app.apply_language("en");
     app
 }
 

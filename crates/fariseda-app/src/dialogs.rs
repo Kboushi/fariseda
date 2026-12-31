@@ -84,16 +84,16 @@ impl App {
             let mut create = false;
             let mut cancel = false;
             modal_frame(ctx, &pal, "dialog_new_board", 360.0, |ui| {
-                heading(ui, "New Board");
+                heading(ui, &self.t("New Board"));
                 ui.add_space(8.0);
-                field_label(ui, &pal, "Board name");
+                field_label(ui, &pal, &self.t("Board name"));
                 ui.add(
                     TextEdit::singleline(&mut dlg.name)
                         .desired_width(f32::INFINITY),
                 );
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Width").size(12.0).color(pal.secondary));
+                    ui.label(RichText::new(self.t("Width")).size(12.0).color(pal.secondary));
                     ui.add(
                         DragValue::new(&mut dlg.w)
                             .speed(1.0)
@@ -101,7 +101,7 @@ impl App {
                             .fixed_decimals(1)
                             .suffix(" mm"),
                     );
-                    ui.label(RichText::new("Height").size(12.0).color(pal.secondary));
+                    ui.label(RichText::new(self.t("Height")).size(12.0).color(pal.secondary));
                     ui.add(
                         DragValue::new(&mut dlg.h)
                             .speed(1.0)
@@ -112,17 +112,17 @@ impl App {
                 });
                 ui.add_space(14.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if primary_button(ui, &pal, "Create Board").clicked() {
+                    if primary_button(ui, &pal, &self.t("Create Board")).clicked() {
                         create = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(self.t("Cancel")).clicked() {
                         cancel = true;
                     }
                 });
             });
             if create || (enter && !cancel) {
                 let name = if dlg.name.trim().is_empty() {
-                    "Untitled".to_string()
+                    self.t("Untitled")
                 } else {
                     dlg.name.trim().to_string()
                 };
@@ -140,9 +140,9 @@ impl App {
             let mut apply = false;
             let mut cancel = false;
             modal_frame(ctx, &pal, "dialog_board_setup", 420.0, |ui| {
-                heading(ui, "Board Setup");
+                heading(ui, &self.t("Board Setup"));
                 ui.add_space(8.0);
-                field_label(ui, &pal, "Board name");
+                field_label(ui, &pal, &self.t("Board name"));
                 ui.add(
                     TextEdit::singleline(&mut dlg.name)
                         .desired_width(f32::INFINITY),
@@ -150,7 +150,7 @@ impl App {
                 ui.add_space(6.0);
                 if dlg.rect_outline {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Width").size(12.0).color(pal.secondary));
+                        ui.label(RichText::new(self.t("Width")).size(12.0).color(pal.secondary));
                         ui.add(
                             DragValue::new(&mut dlg.w)
                                 .speed(0.5)
@@ -158,7 +158,7 @@ impl App {
                                 .fixed_decimals(2)
                                 .suffix(" mm"),
                         );
-                        ui.label(RichText::new("Height").size(12.0).color(pal.secondary));
+                        ui.label(RichText::new(self.t("Height")).size(12.0).color(pal.secondary));
                         ui.add(
                             DragValue::new(&mut dlg.h)
                                 .speed(0.5)
@@ -169,9 +169,9 @@ impl App {
                     });
                 } else {
                     ui.label(
-                        RichText::new(format!(
+                        RichText::new(self.tf(
                             "Outline has {} vertices (not a rectangle). Reshape it on the canvas with the Rect / Poly outline tools.",
-                            dlg.vertex_count
+                            &[&dlg.vertex_count.to_string()],
                         ))
                         .size(11.5)
                         .color(pal.secondary),
@@ -179,7 +179,7 @@ impl App {
                 }
                 ui.add_space(10.0);
                 ui.label(
-                    RichText::new("DESIGN RULES")
+                    RichText::new(self.t("DESIGN RULES"))
                         .size(11.0)
                         .strong()
                         .color(pal.secondary),
@@ -200,23 +200,23 @@ impl App {
                             );
                             ui.end_row();
                         };
-                        row(ui, "Minimum track width", &mut dlg.min_width, 0.05, 5.0);
-                        row(ui, "Minimum clearance", &mut dlg.min_clearance, 0.0, 5.0);
-                        row(ui, "Minimum drill hole", &mut dlg.min_hole, 0.05, 5.0);
-                        row(ui, "Edge clearance", &mut dlg.edge_clearance, 0.0, 5.0);
+                        row(ui, &self.t("Minimum track width"), &mut dlg.min_width, 0.05, 5.0);
+                        row(ui, &self.t("Minimum clearance"), &mut dlg.min_clearance, 0.0, 5.0);
+                        row(ui, &self.t("Minimum drill hole"), &mut dlg.min_hole, 0.05, 5.0);
+                        row(ui, &self.t("Edge clearance"), &mut dlg.edge_clearance, 0.0, 5.0);
                     });
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new("Rules are checked by DRC (F9).")
+                    RichText::new(self.t("Rules are checked by DRC (F9)."))
                         .size(11.0)
                         .color(pal.secondary),
                 );
                 ui.add_space(12.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if primary_button(ui, &pal, "Apply").clicked() {
+                    if primary_button(ui, &pal, &self.t("Apply")).clicked() {
                         apply = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(self.t("Cancel")).clicked() {
                         cancel = true;
                     }
                 });
@@ -233,13 +233,14 @@ impl App {
             let mut export = false;
             let mut cancel = false;
             modal_frame(ctx, &pal, "dialog_export", 500.0, |ui| {
-                heading(ui, "Export Gerber Package");
+                heading(ui, &self.t("Export Gerber Package"));
                 ui.add_space(4.0);
-                ui.label(
-                    RichText::new("Selected layers are written as Gerber RS-274X / Excellon files into a single ZIP archive.")
-                        .size(11.5)
-                        .color(pal.secondary),
+                let desc = self.wrap(
+                    ui,
+                    &self.logical("Selected layers are written as Gerber RS-274X / Excellon files into a single ZIP archive."),
+                    11.5,
                 );
+                ui.label(RichText::new(desc).size(11.5).color(pal.secondary));
                 ui.add_space(8.0);
                 let (rect, _) = ui.allocate_exact_size(
                     Vec2::new(ui.available_width(), 170.0),
@@ -249,23 +250,29 @@ impl App {
                 Self::paint_board_mini(&painter, rect, &self.board);
                 ui.add_space(8.0);
                 ui.label(
-                    RichText::new("LAYERS")
+                    RichText::new(self.t("LAYERS"))
                         .size(11.0)
                         .strong()
                         .color(pal.secondary),
                 );
                 ui.add_space(2.0);
+                let lang = self.lang;
                 for (i, (key, suffix, desc)) in LAYER_EXPORTS.iter().enumerate() {
-                    ui.checkbox(&mut dlg.layers[i], format!("{key}  —  {desc}  ({suffix})"));
+                    let label = crate::i18n::tf(
+                        lang,
+                        "{}  —  {}  ({})",
+                        &[key, crate::i18n::plain(lang, desc), suffix],
+                    );
+                    ui.checkbox(&mut dlg.layers[i], label);
                 }
                 ui.add_space(8.0);
-                field_label(ui, &pal, "Output file");
+                field_label(ui, &pal, &self.t("Output file"));
                 ui.horizontal(|ui| {
                     ui.add(
                         TextEdit::singleline(&mut dlg.path)
                             .desired_width(ui.available_width() - 92.0),
                     );
-                    if ui.button("Browse…").clicked() {
+                    if ui.button(self.t("Browse…")).clicked() {
                         let cur = PathBuf::from(dlg.path.trim());
                         let name = cur
                             .file_name()
@@ -281,11 +288,13 @@ impl App {
                                     .map(|h| PathBuf::from(h).join("Desktop"))
                             })
                             .unwrap_or_default();
+                        let title = crate::i18n::t(lang, "Export Gerber ZIP");
+                        let zip_filter = crate::i18n::t(lang, "ZIP archive");
                         if let Some(p) = rfd::FileDialog::new()
-                            .set_title("Export Gerber ZIP")
+                            .set_title(title)
                             .set_directory(dir)
                             .set_file_name(name)
-                            .add_filter("ZIP archive", &["zip"])
+                            .add_filter(zip_filter, &["zip"])
                             .save_file()
                         {
                             dlg.path = p.display().to_string();
@@ -298,10 +307,10 @@ impl App {
                 }
                 ui.add_space(12.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if primary_button(ui, &pal, "Export").clicked() {
+                    if primary_button(ui, &pal, &self.t("Export")).clicked() {
                         export = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(self.t("Cancel")).clicked() {
                         cancel = true;
                     }
                 });
@@ -319,13 +328,12 @@ impl App {
             let mut close = false;
             let mut reveal = false;
             modal_frame(ctx, &pal, "dialog_export_result", 480.0, |ui| {
-                heading(ui, "Export Complete");
+                heading(ui, &self.t("Export Complete"));
                 ui.add_space(8.0);
                 ui.label(
-                    RichText::new(format!(
+                    RichText::new(self.tf(
                         "Exported {} files to:\n{}",
-                        res.entries.len(),
-                        res.path.display()
+                        &[&res.entries.len().to_string(), &res.path.display().to_string()],
                     ))
                     .size(12.0)
                     .color(pal.text),
@@ -348,14 +356,14 @@ impl App {
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     ui.label(
-                                        RichText::new(format!("{} bytes", size))
+                                        RichText::new(self.tf("{} bytes", &[&size.to_string()]))
                                             .size(11.0)
                                             .color(pal.secondary),
                                     );
                                 });
                             });
                             ui.label(
-                                RichText::new(*desc)
+                                RichText::new(self.t(desc))
                                     .size(10.5)
                                     .color(pal.secondary),
                             );
@@ -363,10 +371,10 @@ impl App {
                     });
                 ui.add_space(12.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if primary_button(ui, &pal, "OK").clicked() {
+                    if primary_button(ui, &pal, &self.t("OK")).clicked() {
                         close = true;
                     }
-                    if ui.button("Show in Finder").clicked() {
+                    if ui.button(self.t("Show in Finder")).clicked() {
                         reveal = true;
                     }
                 });
@@ -388,9 +396,9 @@ impl App {
             let mut ok = false;
             let mut cancel = false;
             modal_frame(ctx, &pal, "dialog_net", 340.0, |ui| {
-                heading(ui, if renaming { "Rename Net" } else { "New Net" });
+                heading(ui, &self.t(if renaming { "Rename Net" } else { "New Net" }));
                 ui.add_space(8.0);
-                field_label(ui, &pal, "Net name");
+                field_label(ui, &pal, &self.t("Net name"));
                 let resp = ui.add(
                     TextEdit::singleline(&mut dlg.name)
                         .desired_width(f32::INFINITY),
@@ -403,10 +411,10 @@ impl App {
                 }
                 ui.add_space(12.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if primary_button(ui, &pal, if renaming { "Rename" } else { "Create" }).clicked() {
+                    if primary_button(ui, &pal, &self.t(if renaming { "Rename" } else { "Create" })).clicked() {
                         ok = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(self.t("Cancel")).clicked() {
                         cancel = true;
                     }
                 });
@@ -428,21 +436,22 @@ impl App {
                 }
                 Some(name) => {
                     modal_frame(ctx, &pal, "dialog_delete_net", 400.0, |ui| {
-                        heading(ui, "Delete Net");
+                        heading(ui, &self.t("Delete Net"));
                         ui.add_space(8.0);
                         ui.label(
-                            RichText::new(format!(
-                                "Delete net “{name}”? Its pads will be unassigned and tracks/vias stay but lose their net."
+                            RichText::new(self.tf(
+                                "Delete net “{}”? Its pads will be unassigned and tracks/vias stay but lose their net.",
+                                &[&name],
                             ))
                             .size(12.5)
                             .color(pal.text),
                         );
                         ui.add_space(14.0);
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if danger_button(ui, &pal, "Delete").clicked() {
+                            if danger_button(ui, &pal, &self.t("Delete")).clicked() {
                                 delete = true;
                             }
-                            if ui.button("Cancel").clicked() {
+                            if ui.button(self.t("Cancel")).clicked() {
                                 cancel = true;
                             }
                         });
@@ -465,28 +474,29 @@ impl App {
             match &dlg.action {
                 crate::app::PendingAction::Quit => {
                     modal_frame(ctx, &pal, "dialog_confirm", 420.0, |ui| {
-                        heading(ui, "Unsaved Changes");
+                        heading(ui, &self.t("Unsaved Changes"));
                         ui.add_space(8.0);
-                        ui.label(
-                            RichText::new(format!(
+                        let msg = self.wrap(
+                            ui,
+                            &self.tf_logical(
                                 "“{}” has unsaved changes.\nSave them before quitting?",
-                                self.board.name
-                            ))
-                            .size(12.5)
-                            .color(pal.text),
+                                &[&self.board.name],
+                            ),
+                            12.5,
                         );
+                        ui.label(RichText::new(msg).size(12.5).color(pal.text));
                         if let Some(err) = &dlg.error {
                             error_text(ui, &pal, err);
                         }
                         ui.add_space(14.0);
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if primary_button(ui, &pal, "Save").clicked() {
+                            if primary_button(ui, &pal, &self.t("Save")).clicked() {
                                 save = true;
                             }
-                            if ui.button("Discard").clicked() {
+                            if ui.button(self.t("Discard")).clicked() {
                                 discard = true;
                             }
-                            if ui.button("Cancel").clicked() {
+                            if ui.button(self.t("Cancel")).clicked() {
                                 cancel = true;
                             }
                         });
@@ -495,29 +505,30 @@ impl App {
                 pending => {
                     let is_open = matches!(pending, crate::app::PendingAction::OpenDialog);
                     modal_frame(ctx, &pal, "dialog_confirm", 420.0, |ui| {
-                        heading(ui, "Unsaved Changes");
+                        heading(ui, &self.t("Unsaved Changes"));
                         ui.add_space(8.0);
-                        ui.label(
-                            RichText::new(format!(
+                        let reason = self.logical(if is_open { "opening another board" } else { "starting a new board" });
+                        let msg = self.wrap(
+                            ui,
+                            &self.tf_logical(
                                 "“{}” has unsaved changes.\nSave them before {}?",
-                                self.board.name,
-                                if is_open { "opening another board" } else { "starting a new board" }
-                            ))
-                            .size(12.5)
-                            .color(pal.text),
+                                &[&self.board.name, &reason],
+                            ),
+                            12.5,
                         );
+                        ui.label(RichText::new(msg).size(12.5).color(pal.text));
                         if let Some(err) = &dlg.error {
                             error_text(ui, &pal, err);
                         }
                         ui.add_space(14.0);
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if primary_button(ui, &pal, "Save").clicked() {
+                            if primary_button(ui, &pal, &self.t("Save")).clicked() {
                                 save = true;
                             }
-                            if ui.button("Discard").clicked() {
+                            if ui.button(self.t("Discard")).clicked() {
                                 discard = true;
                             }
-                            if ui.button("Cancel").clicked() {
+                            if ui.button(self.t("Cancel")).clicked() {
                                 cancel = true;
                             }
                         });
@@ -552,7 +563,7 @@ impl App {
                 ui.label(RichText::new(&msg).size(12.5).color(pal.text));
                 ui.add_space(14.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if primary_button(ui, &pal, "OK").clicked() {
+                    if primary_button(ui, &pal, &self.t("OK")).clicked() {
                         close = true;
                     }
                 });
@@ -566,7 +577,7 @@ impl App {
         if self.show_shortcuts {
             let mut close = false;
             modal_frame(ctx, &pal, "dialog_shortcuts", 580.0, |ui| {
-                heading(ui, "Keyboard Shortcuts");
+                heading(ui, &self.t("Keyboard Shortcuts"));
                 ui.add_space(8.0);
                 let rows: [(&str, &str); 20] = [
                     ("1 – 7", "Select / Route / Via / Net / Measure / Rect / Poly tools"),
@@ -591,28 +602,34 @@ impl App {
                     ("Cmd+Q", "Quit FarisEDA"),
                 ];
                 for (key, desc) in rows {
+                    let key_label = match key {
+                        "Wheel / pinch" | "Middle drag" | "Arrow keys" => self.t(key),
+                        _ => key.to_string(),
+                    };
+                    let desc_text = self.t(desc);
                     ui.horizontal(|ui| {
                         ui.allocate_ui_with_layout(
                             Vec2::new(170.0, 18.0),
                             Layout::left_to_right(Align::Center),
                             |ui| {
-                                ui.label(RichText::new(key).size(12.0).strong().color(pal.gold));
+                                ui.label(RichText::new(key_label).size(12.0).strong().color(pal.gold));
                             },
                         );
                         ui.add(
-                            egui::Label::new(RichText::new(desc).size(12.0).color(pal.text)).wrap(),
+                            egui::Label::new(RichText::new(desc_text).size(12.0).color(pal.text)).wrap(),
                         );
                     });
                 }
                 ui.add_space(8.0);
-                ui.label(
-                    RichText::new("Routing: click a net pad or empty start point, click to place corners, press X to drop a via and switch layer, then click a pad on the same net (or press Enter / double-click) to finish. Assign nets to pads with the Net tool (4) and the Nets panel.")
-                        .size(11.0)
-                        .color(pal.secondary),
+                let tip = self.wrap(
+                    ui,
+                    &self.logical("Routing: click a net pad or empty start point, click to place corners, press X to drop a via and switch layer, then click a pad on the same net (or press Enter / double-click) to finish. Assign nets to pads with the Net tool (4) and the Nets panel."),
+                    11.0,
                 );
+                ui.label(RichText::new(tip).size(11.0).color(pal.secondary));
                 ui.add_space(12.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if primary_button(ui, &pal, "Close").clicked() {
+                    if primary_button(ui, &pal, &self.t("Close")).clicked() {
                         close = true;
                     }
                 });
@@ -628,25 +645,27 @@ impl App {
             modal_frame(ctx, &pal, "dialog_about", 420.0, |ui| {
                 heading(ui, "FarisEDA 0.1.0");
                 ui.add_space(8.0);
-                ui.label(
-                    RichText::new("A desktop EDA app for PCB design: footprint library, 2-layer layout, interactive routing, DRC and Gerber export.")
-                        .size(12.5)
-                        .color(pal.text),
+                let about = self.wrap(
+                    ui,
+                    &self.logical("A desktop EDA app for PCB design: footprint library, 2-layer layout, interactive routing, DRC and Gerber export."),
+                    12.5,
                 );
+                ui.label(RichText::new(about).size(12.5).color(pal.text));
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new("Built with Rust and egui.")
+                    RichText::new(self.t("Built with Rust and egui."))
                         .size(12.0)
                         .color(pal.secondary),
                 );
-                ui.label(
-                    RichText::new("Board format: .fedproj (JSON) · Export: Gerber RS-274X + Excellon drill")
-                        .size(11.0)
-                        .color(pal.secondary),
+                let format = self.wrap(
+                    ui,
+                    &self.logical("Board format: .fedproj (JSON) · Export: Gerber RS-274X + Excellon drill"),
+                    11.0,
                 );
+                ui.label(RichText::new(format).size(11.0).color(pal.secondary));
                 ui.add_space(14.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if primary_button(ui, &pal, "OK").clicked() {
+                    if primary_button(ui, &pal, &self.t("OK")).clicked() {
                         close = true;
                     }
                 });

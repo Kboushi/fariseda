@@ -13,6 +13,7 @@ use fariseda_core::model::{new_id, r4, Board, Net, COPPER_LAYERS};
 use fariseda_core::project::{load_project, save_project};
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::{self, Lang};
 use crate::theme::{self, Palette, ThemeMode};
 
 pub type Pt = (f64, f64);
@@ -239,6 +240,10 @@ pub struct ConfirmState {
 
 // ---------------------------------------------------------------- settings
 
+fn default_language() -> String {
+    "system".to_string()
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Settings {
     pub theme: String,
@@ -246,6 +251,8 @@ pub struct Settings {
     pub grid_mm: f64,
     pub unit: String,
     pub show_ratsnest: bool,
+    #[serde(default = "default_language")]
+    pub language: String,
 }
 
 impl Default for Settings {
@@ -256,11 +263,17 @@ impl Default for Settings {
             grid_mm: 0.5,
             unit: "mm".to_string(),
             show_ratsnest: true,
+            language: default_language(),
         }
     }
 }
 
 pub fn settings_path() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("FARISEDA_SETTINGS_PATH") {
+        if !p.is_empty() {
+            return Some(PathBuf::from(p));
+        }
+    }
     let home = std::env::var("HOME").ok()?;
     Some(
         PathBuf::from(home)
@@ -323,6 +336,8 @@ pub struct App {
     pub canvas: CanvasState,
     pub right_tab: RightTab,
     pub theme_mode: ThemeMode,
+    pub lang: Lang,
+    pub lang_pref: String,
     pub dark: bool,
     pub system_dark: bool,
     pub last_applied_theme: Option<bool>,
@@ -349,6 +364,8 @@ impl App {
         let settings = Settings::load();
         let system_dark = theme::system_dark();
         let theme_mode = ThemeMode::from_str(&settings.theme);
+        let lang_pref = settings.language.clone();
+        let lang = Lang::resolve(&lang_pref);
         let app = App {
             board: examples::led_blinker(),
             current_file: None,
@@ -381,6 +398,8 @@ impl App {
             canvas: CanvasState::default(),
             right_tab: RightTab::Properties,
             theme_mode,
+            lang,
+            lang_pref,
             dark: matches!(theme_mode, ThemeMode::Dark)
                 || (matches!(theme_mode, ThemeMode::System) && system_dark),
             system_dark,
@@ -425,6 +444,7 @@ impl App {
             grid_mm: self.grid_mm,
             unit: self.unit.as_str().to_string(),
             show_ratsnest: self.show_ratsnest,
+            language: self.lang_pref.clone(),
         };
         settings.save();
     }
@@ -449,7 +469,7 @@ impl App {
         if self.now < self.status_until && !self.status_msg.is_empty() {
             self.status_msg.clone()
         } else {
-            self.tool.hint().to_string()
+            i18n::tool_hint(self.lang, self.tool)
         }
     }
 
@@ -781,7 +801,7 @@ impl App {
             })
             .collect();
         if !vertex_items.is_empty() && self.board.outline.len() < vertex_items.len() + 3 {
-            self.set_status("A board outline needs at least 3 vertices.");
+            self.set_status(self.t("A board outline needs at least 3 vertices."));
             return;
         }
         let sel = self.selection.clone();
@@ -826,11 +846,12 @@ impl App {
         if removed > 0 {
             self.push_undo(snapshot);
             self.invalidate_connectivity();
-            self.set_status(format!(
-                "Deleted {} item{}",
-                removed,
-                if removed == 1 { "" } else { "s" }
-            ));
+            let key = if removed == 1 {
+                "Deleted {} item"
+            } else {
+                "Deleted {} items"
+            };
+            self.set_status(self.tf(key, &[&removed.to_string()]));
         }
     }
 
@@ -842,10 +863,12 @@ impl App {
         self.drc_issues = Some(issues);
         self.drc_stale = false;
         self.right_tab = RightTab::Drc;
-        self.set_status(format!(
-            "DRC finished — {} errors, {} warnings",
-            errors, warnings
-        ));
+        self.set_status(
+            self.tf(
+                "DRC finished — {} errors, {} warnings",
+                &[&errors.to_string(), &warnings.to_string()],
+            ),
+        );
     }
 
     pub fn select_issue(&mut self, idx: usize) {
@@ -894,7 +917,7 @@ impl App {
         let name = dlg.name.trim().to_string();
         if name.is_empty() {
             self.net_dialog = Some(NetDialogState {
-                error: Some("Net name cannot be empty.".to_string()),
+                error: Some(self.t("Net name cannot be empty.")),
                 ..dlg
             });
             return false;
@@ -903,7 +926,7 @@ impl App {
             None => {
                 if self.board.net_by_name(&name).is_some() {
                     self.net_dialog = Some(NetDialogState {
-                        error: Some(format!("A net named “{name}” already exists.")),
+                        error: Some(self.tf("A net named “{}” already exists.", &[&name])),
                         ..dlg
                     });
                     return false;
@@ -932,7 +955,7 @@ impl App {
                 if let Some(other) = self.board.net_by_name(&name) {
                     if other.id != *rename_id {
                         self.net_dialog = Some(NetDialogState {
-                            error: Some(format!("A net named “{name}” already exists.")),
+                            error: Some(self.tf("A net named “{}” already exists.", &[&name])),
                             ..dlg
                         });
                         return false;
@@ -1004,7 +1027,7 @@ impl App {
         match action {
             PendingAction::NewBoard => {
                 self.new_dialog = Some(NewBoardDialog {
-                    name: "Untitled".to_string(),
+                    name: self.t("Untitled"),
                     w: 50.0,
                     h: 30.0,
                 });
@@ -1068,11 +1091,14 @@ impl App {
             .and_then(|p| p.parent().map(|p| p.to_path_buf()))
             .or_else(|| std::env::var("HOME").ok().map(|h| PathBuf::from(h).join("Desktop")))
             .unwrap_or_else(|| PathBuf::from("."));
+        let title = self.t("Open Board");
+        let project_filter = self.t("FarisEDA project");
+        let all_filter = self.t("All files");
         let picked = rfd::FileDialog::new()
-            .set_title("Open Board")
+            .set_title(title)
             .set_directory(start)
-            .add_filter("FarisEDA project", &["fedproj"])
-            .add_filter("All files", &["*"])
+            .add_filter(project_filter, &["fedproj"])
+            .add_filter(all_filter, &["*"])
             .pick_file();
         if let Some(path) = picked {
             self.open_path(&path);
@@ -1091,8 +1117,8 @@ impl App {
                     .map(|s| s.to_string_lossy().to_string())
                     .unwrap_or_else(|| path.display().to_string());
                 self.error_dialog = Some((
-                    "Open Board".to_string(),
-                    format!("Could not open {name}:\n{err}"),
+                    self.t("Open Board"),
+                    self.tf("Could not open {}:\n{}", &[&name, &err.to_string()]),
                 ));
                 false
             }
@@ -1109,11 +1135,14 @@ impl App {
         match save_project(&self.board, &path) {
             Ok(()) => {
                 self.dirty = false;
-                self.set_status(format!("Saved {}", path.display()));
+                self.set_status(self.tf("Saved {}", &[&path.display().to_string()]));
                 true
             }
             Err(err) => {
-                self.error_dialog = Some(("Save".to_string(), format!("Could not save:\n{err}")));
+                self.error_dialog = Some((
+                    self.t("Save"),
+                    self.tf("Could not save:\n{}", &[&err.to_string()]),
+                ));
                 false
             }
         }
@@ -1142,11 +1171,13 @@ impl App {
                 )
             }
         };
+        let title = self.t("Save Board As");
+        let project_filter = self.t("FarisEDA project");
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Save Board As")
+            .set_title(title)
             .set_directory(start_dir)
             .set_file_name(default_name)
-            .add_filter("FarisEDA project", &["fedproj"])
+            .add_filter(project_filter, &["fedproj"])
             .save_file()
         else {
             return false;
@@ -1186,13 +1217,13 @@ impl App {
             .map(|(_, (key, _, _))| *key)
             .collect();
         if keys.is_empty() {
-            dlg.error = Some("Select at least one layer to export.".to_string());
+            dlg.error = Some(self.t("Select at least one layer to export."));
             self.export_dialog = Some(dlg);
             return false;
         }
         let text = dlg.path.trim().to_string();
         if text.is_empty() {
-            dlg.error = Some("Choose an output file.".to_string());
+            dlg.error = Some(self.t("Choose an output file."));
             self.export_dialog = Some(dlg);
             return false;
         }
@@ -1213,11 +1244,11 @@ impl App {
                     path: path.clone(),
                     entries,
                 });
-                self.set_status(format!("Exported Gerber package: {}", path.display()));
+                self.set_status(self.tf("Exported Gerber package: {}", &[&path.display().to_string()]));
                 true
             }
             Err(err) => {
-                dlg.error = Some(format!("Export failed: {err}"));
+                dlg.error = Some(self.tf("Export failed: {}", &[&err.to_string()]));
                 self.export_dialog = Some(dlg);
                 false
             }
@@ -1247,7 +1278,7 @@ impl App {
 
     pub fn apply_setup_dialog(&mut self, dlg: &SetupDialog) {
         let name = if dlg.name.trim().is_empty() {
-            "Untitled".to_string()
+            self.t("Untitled")
         } else {
             dlg.name.trim().to_string()
         };

@@ -37,8 +37,9 @@ fn main() -> eframe::Result<()> {
         "FarisEDA",
         options,
         Box::new(|cc| {
-            theme::install_fonts(&cc.egui_ctx);
-            Ok(Box::new(App::new(initial)))
+            let app = App::new(initial);
+            theme::install_fonts(&cc.egui_ctx, app.lang);
+            Ok(Box::new(app))
         }),
     )
 }

@@ -1,7 +1,7 @@
 //! Visual smoke-test helper: opens the app in a given state and writes a PNG screenshot
 //! when FARISEDA_AUTOSHOT is set, then exits.
 //!
-//! Usage: FARISEDA_AUTOSHOT=/tmp/out.png cargo run -p fariseda-app --example shot -- <scenario>
+//! Usage: FARISEDA_AUTOSHOT=/tmp/out.png cargo run -p fariseda-app --example shot -- [lang:<code>:]<scenario>
 
 use std::sync::Arc;
 
@@ -12,7 +12,16 @@ use fariseda_core::geometry;
 use fariseda_core::library::get_def;
 
 fn main() -> eframe::Result<()> {
-    let scenario = std::env::args().nth(1).unwrap_or_default();
+    let mut scenario = std::env::args().nth(1).unwrap_or_default();
+    let mut lang_code: Option<String> = None;
+    if let Some(rest) = scenario.strip_prefix("lang:") {
+        let (code, base) = match rest.split_once(':') {
+            Some((c, b)) => (c.to_string(), b.to_string()),
+            None => (rest.to_string(), String::new()),
+        };
+        lang_code = Some(code);
+        scenario = base;
+    }
     let bytes = include_bytes!("../assets/icon.png");
     let icon = image::load_from_memory(bytes).ok().map(|i| {
         let img = i.to_rgba8();
@@ -39,8 +48,11 @@ fn main() -> eframe::Result<()> {
         "FarisEDA",
         options,
         Box::new(move |cc| {
-            theme::install_fonts(&cc.egui_ctx);
             let mut app = App::new(None);
+            if let Some(code) = &lang_code {
+                app.apply_language(code);
+            }
+            theme::install_fonts(&cc.egui_ctx, app.lang);
             match scenario.as_str() {
                 "dark" => app.theme_mode = ThemeMode::Dark,
                 "shortcuts" => app.show_shortcuts = true,

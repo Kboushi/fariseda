@@ -27,6 +27,7 @@ impl Harness {
             t: 0.0,
         };
         h.app.theme_mode = ThemeMode::Light;
+        h.app.apply_language("en");
         h.frame(vec![]);
         h.frame(vec![]);
         h
@@ -680,5 +681,67 @@ fn drag_back_to_start_within_one_drag_restores() {
             (b.x1, b.y1, b.x2, b.y2),
             "attached tracks back at their original endpoints"
         );
+    }
+}
+
+#[test]
+fn all_languages_render_every_panel_and_dialog() {
+    use fariseda_app::i18n::{Lang, t};
+    for lang in Lang::ALL {
+        let mut h = Harness::new();
+        h.app.apply_language(lang.code());
+        assert_eq!(h.app.lang, lang);
+        h.frame(vec![]);
+        for tab in [RightTab::Properties, RightTab::Nets, RightTab::Drc] {
+            h.app.right_tab = tab;
+            h.frame(vec![]);
+        }
+        h.app.right_tab = RightTab::Properties;
+        let (r1_id, _, _) = fp_center(&h.app, "R1");
+        h.app.set_selection(vec![Sel::Fp(r1_id.clone())]);
+        h.frame(vec![]);
+        h.app.set_selection(vec![Sel::Fp(r1_id.clone()), Sel::Fp(r1_id)]);
+        h.frame(vec![]);
+        h.app.set_selection(vec![]);
+        for open in [
+            |a: &mut App| a.show_shortcuts = true,
+            |a: &mut App| a.show_about = true,
+            |a: &mut App| a.open_export_dialog(),
+            |a: &mut App| a.open_board_setup(),
+            |a: &mut App| {
+                a.new_dialog = Some(NewBoardDialog {
+                    name: t(a.lang, "Untitled"),
+                    w: 40.0,
+                    h: 30.0,
+                })
+            },
+        ] {
+            if !h.app.any_dialog_open() {
+                open(&mut h.app);
+                h.frame(vec![]);
+                h.frame(vec![]);
+                if h.app.any_dialog_open() {
+                    h.frame(vec![Event::Key {
+                        key: Key::Escape,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: Modifiers::NONE,
+                    }]);
+                    h.frame(vec![]);
+                }
+            }
+        }
+        // Hints are translated; Arabic hints are fully shaped to presentation forms.
+        let hint = h.app.hint_text();
+        if lang != Lang::En {
+            assert_ne!(hint, "Select: click or drag a box · drag to move · R rotate · F flip · Del delete · X switch layer · G snap");
+        }
+        if lang == Lang::Ar {
+            assert!(
+                !hint.chars().any(|c| ('\u{0621}'..='\u{064A}').contains(&c)),
+                "unshaped Arabic in hint: {hint}"
+            );
+        }
     }
 }

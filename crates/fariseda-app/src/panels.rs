@@ -74,9 +74,16 @@ fn info_row(ui: &mut Ui, pal: &Palette, label: &str, value: &str) {
     });
 }
 
-fn tip(ui: &mut Ui, pal: &Palette, text: &str) {
+fn tip(ui: &mut Ui, pal: &Palette, lang: crate::i18n::Lang, text: &str) {
     ui.add_space(6.0);
+    let text = crate::i18n::wrap_for(ui, lang, text, ui.available_width(), 11.0);
     ui.label(RichText::new(text).size(11.0).color(pal.secondary));
+}
+
+/// Localized label wrapped for the current width (Arabic wraps in logical order).
+fn wrapped_label(ui: &mut Ui, lang: crate::i18n::Lang, text: &str, size: f32, color: Color32) {
+    let text = crate::i18n::wrap_for(ui, lang, text, ui.available_width(), size);
+    ui.label(RichText::new(text).size(size).color(color));
 }
 
 impl App {
@@ -112,21 +119,34 @@ impl App {
             .fill(pal.window)
             .inner_margin(Margin::same(10.0))
             .stroke(Stroke::new(1.0_f32, pal.border));
-        egui::SidePanel::left("left_panel")
-            .resizable(false)
-            .exact_width(248.0)
-            .frame(left_frame)
-            .show(ctx, |ui| self.left_panel_ui(ui));
-
         let right_frame = Frame::none()
             .fill(pal.window)
             .inner_margin(Margin::same(10.0))
             .stroke(Stroke::new(1.0_f32, pal.border));
-        egui::SidePanel::right("right_panel")
-            .resizable(false)
-            .exact_width(300.0)
-            .frame(right_frame)
-            .show(ctx, |ui| self.right_panel_ui(ui));
+        if self.lang.is_rtl() {
+            // Right-to-left: the library sits on the right and the properties panel on the left.
+            egui::SidePanel::left("right_panel")
+                .resizable(false)
+                .exact_width(300.0)
+                .frame(right_frame)
+                .show(ctx, |ui| self.right_panel_ui(ui));
+            egui::SidePanel::right("left_panel")
+                .resizable(false)
+                .exact_width(248.0)
+                .frame(left_frame)
+                .show(ctx, |ui| self.left_panel_ui(ui));
+        } else {
+            egui::SidePanel::left("left_panel")
+                .resizable(false)
+                .exact_width(248.0)
+                .frame(left_frame)
+                .show(ctx, |ui| self.left_panel_ui(ui));
+            egui::SidePanel::right("right_panel")
+                .resizable(false)
+                .exact_width(300.0)
+                .frame(right_frame)
+                .show(ctx, |ui| self.right_panel_ui(ui));
+        }
 
         egui::CentralPanel::default()
             .frame(Frame::none().fill(CANVAS_BG))
@@ -137,157 +157,181 @@ impl App {
 
     fn menu_ui(&mut self, ui: &mut Ui, ctx: &Context) {
         egui::menu::bar(ui, |ui| {
-            ui.menu_button("File", |ui| {
-                if mbtn(ui, "New Board…", "Cmd+N").clicked() {
+            ui.menu_button(self.t("File"), |ui| {
+                if mbtn(ui, &self.t("New Board…"), "Cmd+N").clicked() {
                     self.request_action(PendingAction::NewBoard);
                     ui.close_menu();
                 }
-                if mbtn(ui, "Open…", "Cmd+O").clicked() {
+                if mbtn(ui, &self.t("Open…"), "Cmd+O").clicked() {
                     self.request_action(PendingAction::OpenDialog);
                     ui.close_menu();
                 }
                 ui.separator();
-                if mbtn(ui, "Save", "Cmd+S").clicked() {
+                if mbtn(ui, &self.t("Save"), "Cmd+S").clicked() {
                     self.save(ctx);
                     ui.close_menu();
                 }
-                if mbtn(ui, "Save As…", "Cmd+Shift+S").clicked() {
+                if mbtn(ui, &self.t("Save As…"), "Cmd+Shift+S").clicked() {
                     self.save_as(ctx);
                     ui.close_menu();
                 }
                 ui.separator();
-                if mbtn(ui, "Export Gerber ZIP…", "Cmd+E").clicked() {
+                if mbtn(ui, &self.t("Export Gerber ZIP…"), "Cmd+E").clicked() {
                     self.open_export_dialog();
                     ui.close_menu();
                 }
                 ui.separator();
-                if mbtn(ui, "Load Example: LED Blinker", "").clicked() {
+                if mbtn(ui, &self.t("Load Example: LED Blinker"), "").clicked() {
                     self.request_action(PendingAction::OpenExample);
                     ui.close_menu();
                 }
                 ui.separator();
-                if mbtn(ui, "Quit FarisEDA", "Cmd+Q").clicked() {
+                if mbtn(ui, &self.t("Quit FarisEDA"), "Cmd+Q").clicked() {
                     self.quit_action(ctx);
                     ui.close_menu();
                 }
             });
 
-            ui.menu_button("Edit", |ui| {
-                if mbtn_en(ui, "Undo", "Cmd+Z", !self.undo_stack.is_empty()).clicked() {
+            ui.menu_button(self.t("Edit"), |ui| {
+                if mbtn_en(ui, &self.t("Undo"), "Cmd+Z", !self.undo_stack.is_empty()).clicked() {
                     self.undo();
                     ui.close_menu();
                 }
-                if mbtn_en(ui, "Redo", "Cmd+Shift+Z", !self.redo_stack.is_empty()).clicked() {
+                if mbtn_en(ui, &self.t("Redo"), "Cmd+Shift+Z", !self.redo_stack.is_empty()).clicked() {
                     self.redo();
                     ui.close_menu();
                 }
                 ui.separator();
-                if mbtn(ui, "Select All", "Cmd+A").clicked() {
+                if mbtn(ui, &self.t("Select All"), "Cmd+A").clicked() {
                     self.select_all();
                     ui.close_menu();
                 }
-                if mbtn_en(ui, "Delete Selected", "Delete", !self.selection.is_empty()).clicked() {
+                if mbtn_en(ui, &self.t("Delete Selected"), "Delete", !self.selection.is_empty()).clicked() {
                     self.delete_selection();
                     ui.close_menu();
                 }
                 ui.separator();
-                if mbtn_en(ui, "Rotate 90°", "R", !self.selection.is_empty()).clicked() {
+                if mbtn_en(ui, &self.t("Rotate 90°"), "R", !self.selection.is_empty()).clicked() {
                     self.rotate_selection();
                     ui.close_menu();
                 }
-                if mbtn_en(ui, "Flip to Other Side", "F", !self.selection.is_empty()).clicked() {
+                if mbtn_en(ui, &self.t("Flip to Other Side"), "F", !self.selection.is_empty()).clicked() {
                     self.flip_selection();
                     ui.close_menu();
                 }
-                if mbtn(ui, "Switch Layer / Add Via", "X").clicked() {
+                if mbtn(ui, &self.t("Switch Layer / Add Via"), "X").clicked() {
                     self.toggle_layer_action();
                     ui.close_menu();
                 }
             });
 
-            ui.menu_button("Board", |ui| {
-                if mbtn(ui, "New Board…", "Cmd+N").clicked() {
+            ui.menu_button(self.t("Board"), |ui| {
+                if mbtn(ui, &self.t("New Board…"), "Cmd+N").clicked() {
                     self.request_action(PendingAction::NewBoard);
                     ui.close_menu();
                 }
-                if mbtn(ui, "Board Setup…", "").clicked() {
+                if mbtn(ui, &self.t("Board Setup…"), "").clicked() {
                     self.open_board_setup();
                     ui.close_menu();
                 }
                 ui.separator();
-                if mbtn(ui, "Run DRC", "F9").clicked() {
+                if mbtn(ui, &self.t("Run DRC"), "F9").clicked() {
                     self.run_drc();
                     ui.close_menu();
                 }
-                if mbtn(ui, "Export Gerber ZIP…", "Cmd+E").clicked() {
+                if mbtn(ui, &self.t("Export Gerber ZIP…"), "Cmd+E").clicked() {
                     self.open_export_dialog();
                     ui.close_menu();
                 }
                 ui.separator();
-                if mbtn(ui, "Load Example: LED Blinker", "").clicked() {
+                if mbtn(ui, &self.t("Load Example: LED Blinker"), "").clicked() {
                     self.request_action(PendingAction::OpenExample);
                     ui.close_menu();
                 }
             });
 
-            ui.menu_button("View", |ui| {
-                if mbtn(ui, "Zoom In", "Cmd++").clicked() {
+            ui.menu_button(self.t("View"), |ui| {
+                if mbtn(ui, &self.t("Zoom In"), "Cmd++").clicked() {
                     self.zoom_step(1.25);
                     ui.close_menu();
                 }
-                if mbtn(ui, "Zoom Out", "Cmd+-").clicked() {
+                if mbtn(ui, &self.t("Zoom Out"), "Cmd+-").clicked() {
                     self.zoom_step(0.8);
                     ui.close_menu();
                 }
-                if mbtn(ui, "Fit Board", "Home").clicked() {
+                if mbtn(ui, &self.t("Fit Board"), "Home").clicked() {
                     self.fit_view();
                     ui.close_menu();
                 }
                 ui.separator();
-                ui.menu_button("Theme", |ui| {
-                    for (mode, name) in [
+                ui.menu_button(self.t("Theme"), |ui| {
+                    for (mode, key) in [
                         (ThemeMode::System, "Follow System"),
                         (ThemeMode::Light, "Light"),
                         (ThemeMode::Dark, "Dark"),
                     ] {
-                        if ui.radio(self.theme_mode == mode, name).clicked() {
+                        if ui.radio(self.theme_mode == mode, self.t(key)).clicked() {
                             self.set_theme_mode(mode);
                             ui.close_menu();
                         }
                     }
                 });
-                ui.menu_button("Units", |ui| {
+                ui.menu_button(self.t("Language"), |ui| {
+                    let mut chosen: Option<String> = None;
+                    if ui
+                        .radio(self.lang_pref == "system", self.t("Follow System"))
+                        .clicked()
+                    {
+                        chosen = Some("system".to_string());
+                    }
+                    ui.separator();
+                    for lang in crate::i18n::Lang::ALL {
+                        let name = lang.native_name_display();
+                        if ui.radio(self.lang_pref == lang.code(), name).clicked() {
+                            chosen = Some(lang.code().to_string());
+                        }
+                    }
+                    if let Some(pref) = chosen {
+                        self.set_language(ctx, &pref);
+                        ui.close_menu();
+                    }
+                });
+                ui.menu_button(self.t("Units"), |ui| {
                     let before = self.unit;
-                    ui.radio_value(&mut self.unit, Unit::Mm, "Millimetres (mm)");
-                    ui.radio_value(&mut self.unit, Unit::Mil, "Mils (0.001 in)");
+                    let mm_label = self.t("Millimetres (mm)");
+                    let mil_label = self.t("Mils (0.001 in)");
+                    ui.radio_value(&mut self.unit, Unit::Mm, mm_label);
+                    ui.radio_value(&mut self.unit, Unit::Mil, mil_label);
                     if self.unit != before {
                         self.save_settings();
                     }
                 });
                 ui.separator();
                 let snap_before = self.snap_enabled;
-                ui.checkbox(&mut self.snap_enabled, "Snap to Grid");
+                let snap_label = self.t("Snap to Grid");
+                ui.checkbox(&mut self.snap_enabled, snap_label);
                 if snap_before != self.snap_enabled {
                     self.save_settings();
                 }
                 let rats_before = self.show_ratsnest;
-                ui.checkbox(&mut self.show_ratsnest, "Show Ratsnest");
+                let rats_label = self.t("Show Ratsnest");
+                ui.checkbox(&mut self.show_ratsnest, rats_label);
                 if rats_before != self.show_ratsnest {
                     self.save_settings();
                 }
-                ui.menu_button("Visible Layers", |ui| {
+                ui.menu_button(self.t("Visible Layers"), |ui| {
                     for (i, name) in ["F.Cu", "B.Cu", "F.Silk", "Edge.Cuts"].iter().enumerate() {
                         ui.checkbox(&mut self.layer_visible[i], *name);
                     }
                 });
             });
 
-            ui.menu_button("Help", |ui| {
-                if mbtn(ui, "Keyboard Shortcuts", "").clicked() {
+            ui.menu_button(self.t("Help"), |ui| {
+                if mbtn(ui, &self.t("Keyboard Shortcuts"), "").clicked() {
                     self.show_shortcuts = true;
                     ui.close_menu();
                 }
-                if mbtn(ui, "About FarisEDA", "").clicked() {
+                if mbtn(ui, &self.t("About FarisEDA"), "").clicked() {
                     self.show_about = true;
                     ui.close_menu();
                 }
@@ -303,8 +347,13 @@ impl App {
             ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
             for t in Tool::ALL {
                 let active = self.tool == t;
-                let resp = toggle_button(ui, &pal, active, t.label())
-                    .on_hover_text(format!("{} ({})", t.label(), t.shortcut()));
+                let label = crate::i18n::tool_label(self.lang, t);
+                let hover = if self.lang.is_rtl() {
+                    format!("({}) {}", t.shortcut(), label)
+                } else {
+                    format!("{} ({})", label, t.shortcut())
+                };
+                let resp = toggle_button(ui, &pal, active, &label).on_hover_text(hover);
                 if resp.clicked() {
                     self.activate_tool(t);
                 }
@@ -326,7 +375,7 @@ impl App {
             }
             ui.separator();
 
-            ui.label(RichText::new("Width").size(12.0).color(pal.secondary));
+            ui.label(RichText::new(self.t("Width")).size(12.0).color(pal.secondary));
             ui.add(
                 DragValue::new(&mut self.track_width)
                     .speed(0.05)
@@ -334,7 +383,7 @@ impl App {
                     .fixed_decimals(2)
                     .suffix(" mm"),
             );
-            ui.label(RichText::new("Grid").size(12.0).color(pal.secondary));
+            ui.label(RichText::new(self.t("Grid")).size(12.0).color(pal.secondary));
             ComboBox::from_id_salt("grid_combo")
                 .selected_text(format!("{} mm", fmt_g(self.grid_mm)))
                 .width(76.0)
@@ -344,7 +393,8 @@ impl App {
                     }
                 });
             let snap_before = self.snap_enabled;
-            ui.checkbox(&mut self.snap_enabled, "Snap");
+            let snap_label = self.t("Snap");
+            ui.checkbox(&mut self.snap_enabled, snap_label);
             if snap_before != self.snap_enabled {
                 self.save_settings();
             }
@@ -361,31 +411,35 @@ impl App {
                 });
             ui.separator();
 
-            if ui.button("Fit").on_hover_text("Fit board to view (Home)").clicked() {
+            if ui
+                .button(self.t("Fit"))
+                .on_hover_text(self.t("Fit board to view (Home)"))
+                .clicked()
+            {
                 self.fit_view();
             }
             if ui
-                .add_enabled(!self.undo_stack.is_empty(), egui::Button::new("Undo"))
-                .on_hover_text("Undo (Cmd+Z)")
+                .add_enabled(!self.undo_stack.is_empty(), egui::Button::new(self.t("Undo")))
+                .on_hover_text(self.t("Undo (Cmd+Z)"))
                 .clicked()
             {
                 self.undo();
             }
             if ui
-                .add_enabled(!self.redo_stack.is_empty(), egui::Button::new("Redo"))
-                .on_hover_text("Redo (Cmd+Shift+Z)")
+                .add_enabled(!self.redo_stack.is_empty(), egui::Button::new(self.t("Redo")))
+                .on_hover_text(self.t("Redo (Cmd+Shift+Z)"))
                 .clicked()
             {
                 self.redo();
             }
             ui.separator();
-            if accent_button(ui, &pal, "Run DRC")
-                .on_hover_text("Run design rule check (F9)")
+            if accent_button(ui, &pal, &self.t("Run DRC"))
+                .on_hover_text(self.t("Run design rule check (F9)"))
                 .clicked()
             {
                 self.run_drc();
             }
-            if ui.button("Export Gerbers…").clicked() {
+            if ui.button(self.t("Export Gerbers…")).clicked() {
                 self.open_export_dialog();
             }
         });
@@ -396,18 +450,20 @@ impl App {
     fn left_panel_ui(&mut self, ui: &mut Ui) {
         let pal = self.pal();
         let lib = library();
-        section_header(ui, &pal, "FOOTPRINT LIBRARY");
+        let lang = self.lang;
+        section_header(ui, &pal, &self.t("FOOTPRINT LIBRARY"));
         let cat = lib
             .categories
             .get(self.lib_category)
             .cloned()
             .unwrap_or_default();
         ComboBox::from_id_salt("lib_category")
-            .selected_text(&cat)
+            .selected_text(self.t(&cat))
             .width(ui.available_width())
             .show_ui(ui, |ui| {
                 for (i, c) in lib.categories.iter().enumerate() {
-                    ui.selectable_value(&mut self.lib_category, i, c);
+                    let label = self.t(c);
+                    ui.selectable_value(&mut self.lib_category, i, label);
                 }
             });
         ui.add_space(4.0);
@@ -444,36 +500,30 @@ impl App {
             Sense::hover(),
         );
         let painter = ui.painter().with_clip_rect(rect);
-        Self::paint_footprint_preview(&painter, rect, self.lib_selected.as_deref());
+        Self::paint_footprint_preview(&painter, rect, self.lib_selected.as_deref(), lang);
 
         ui.add_space(4.0);
         if let Some(name) = self.lib_selected.clone() {
             if let Some(d) = get_def(&name) {
-                ui.label(
-                    RichText::new(&d.desc)
-                        .size(11.5)
-                        .color(pal.secondary),
-                );
+                let desc = crate::i18n::lib_desc_logical(lang, &d.desc);
+                wrapped_label(ui, lang, &desc, 11.5, pal.secondary);
             }
-            if primary_button(ui, &pal, "Place Footprint").clicked() {
+            if primary_button(ui, &pal, &self.t("Place Footprint")).clicked() {
                 self.start_place(&name);
             }
         } else {
-            ui.label(
-                RichText::new("Select a footprint from the list, then double-click or press Place and click on the board. R rotates, F flips side.")
-                    .size(11.0)
-                    .color(pal.secondary),
-            );
+            let hint = self.logical("Select a footprint from the list, then double-click or press Place and click on the board. R rotates, F flips side.");
+            wrapped_label(ui, lang, &hint, 11.0, pal.secondary);
         }
 
         ui.add_space(10.0);
         ui.separator();
-        section_header(ui, &pal, "LAYERS");
+        section_header(ui, &pal, &self.t("LAYERS"));
         let names = ["F.Cu", "B.Cu", "F.Silk", "Edge.Cuts"];
         for i in 0..4 {
             ui.horizontal(|ui| {
                 ui.checkbox(&mut self.layer_visible[i], "")
-                    .on_hover_text("Show / hide layer");
+                    .on_hover_text(self.t("Show / hide layer"));
                 let (sw, _) = ui.allocate_exact_size(Vec2::new(12.0, 12.0), Sense::hover());
                 ui.painter().rect_filled(sw, 2.0, layer_color(names[i]));
                 if i < 2 {
@@ -492,10 +542,12 @@ impl App {
             });
         }
         ui.add_space(4.0);
-        ui.label(
-            RichText::new("Click F.Cu / B.Cu to choose the active routing layer.")
-                .size(11.0)
-                .color(pal.secondary),
+        wrapped_label(
+            ui,
+            self.lang,
+            &self.logical("Click F.Cu / B.Cu to choose the active routing layer."),
+            11.0,
+            pal.secondary,
         );
     }
 
@@ -506,12 +558,12 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             for (tab, label) in [
-                (RightTab::Properties, "Properties"),
-                (RightTab::Nets, "Nets"),
-                (RightTab::Drc, "DRC"),
+                (RightTab::Properties, self.t("Properties")),
+                (RightTab::Nets, self.t("Nets")),
+                (RightTab::Drc, "DRC".to_string()),
             ] {
                 let active = self.right_tab == tab;
-                if toggle_button(ui, &pal, active, label).clicked() {
+                if toggle_button(ui, &pal, active, &label).clicked() {
                     self.right_tab = tab;
                 }
             }
@@ -572,8 +624,8 @@ impl App {
     }
 
     fn board_props_ui(&mut self, ui: &mut Ui, pal: &Palette) {
-        section_header(ui, pal, "BOARD");
-        ui.label(RichText::new("Name").size(11.5).color(pal.secondary));
+        section_header(ui, pal, &self.t("BOARD"));
+        ui.label(RichText::new(self.t("Name")).size(11.5).color(pal.secondary));
         let wid = ui.make_persistent_id("board_name_edit");
         let focused = ui.memory(|m| m.focused() == Some(wid));
         let mut name = self.board.name.clone();
@@ -594,80 +646,77 @@ impl App {
         let bbox = self.board.outline_bbox();
         let size_text = match bbox {
             Some(b) => format!("{:.2} × {:.2} mm", b.2 - b.0, b.3 - b.1),
-            None => "not defined".to_string(),
+            None => self.t("not defined"),
         };
-        info_row(ui, pal, "Size", &size_text);
+        info_row(ui, pal, &self.t("Size"), &size_text);
         let outline_text = if self.board.outline.is_empty() {
             "—".to_string()
         } else {
-            format!("{} vertices", self.board.outline.len())
+            self.tf("{} vertices", &[&self.board.outline.len().to_string()])
         };
-        info_row(ui, pal, "Outline", &outline_text);
-        info_row(
-            ui,
-            pal,
-            "Contents",
-            &format!(
-                "{} footprints · {} tracks · {} vias",
-                self.board.footprints.len(),
-                self.board.tracks.len(),
-                self.board.vias.len()
-            ),
+        info_row(ui, pal, &self.t("Outline"), &outline_text);
+        let contents = self.tf(
+            "{} footprints · {} tracks · {} vias",
+            &[
+                &self.board.footprints.len().to_string(),
+                &self.board.tracks.len().to_string(),
+                &self.board.vias.len().to_string(),
+            ],
         );
+        info_row(ui, pal, &self.t("Contents"), &contents);
         let r = self.board.rules.clone();
-        info_row(
-            ui,
-            pal,
-            "Rules",
-            &format!(
-                "Width ≥ {:.3} mm · Clearance ≥ {:.3} mm",
-                r.min_width, r.min_clearance
-            ),
+        let rules1 = self.tf(
+            "Width ≥ {} mm · Clearance ≥ {} mm",
+            &[&format!("{:.3}", r.min_width), &format!("{:.3}", r.min_clearance)],
         );
-        info_row(
-            ui,
-            pal,
-            "",
-            &format!("Hole ≥ {:.3} mm · Edge ≥ {:.3} mm", r.min_hole, r.edge_clearance),
+        info_row(ui, pal, &self.t("Rules"), &rules1);
+        let rules2 = self.tf(
+            "Hole ≥ {} mm · Edge ≥ {} mm",
+            &[&format!("{:.3}", r.min_hole), &format!("{:.3}", r.edge_clearance)],
         );
+        info_row(ui, pal, "", &rules2);
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if primary_button(ui, pal, "Board Setup…").clicked() {
+            if primary_button(ui, pal, &self.t("Board Setup…")).clicked() {
                 self.open_board_setup();
             }
-            if ui.button("Run DRC").clicked() {
+            if ui.button(self.t("Run DRC")).clicked() {
                 self.run_drc();
             }
         });
         tip(
             ui,
             pal,
-            "Select an item on the board to edit its properties.\nSelect a footprint in the Library to place it.",
+            self.lang,
+            &self.logical("Select an item on the board to edit its properties.\nSelect a footprint in the Library to place it."),
         );
     }
 
     fn multi_props_ui(&mut self, ui: &mut Ui, pal: &Palette) {
-        section_header(ui, pal, "SELECTION");
-        ui.label(
-            RichText::new(format!("{} items selected", self.selection.len()))
-                .strong()
-                .size(13.0),
-        );
+        section_header(ui, pal, &self.t("SELECTION"));
+        let n = self.selection.len();
+        let sel_text = if n == 1 {
+            self.tf("{} item selected", &[&n.to_string()])
+        } else {
+            self.tf("{} items selected", &[&n.to_string()])
+        };
+        ui.label(RichText::new(sel_text).strong().size(13.0));
         tip(
             ui,
             pal,
-            "Drag to move · R rotate · F flip footprints · Del delete · Arrow keys nudge",
+            self.lang,
+            &self.logical("Drag to move · R rotate · F flip footprints · Del delete · Arrow keys nudge"),
         );
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if ui.button("Rotate 90°").clicked() {
+            if ui.button(self.t("Rotate 90°")).clicked() {
                 self.rotate_selection();
             }
-            if ui.button("Flip").clicked() {
+            if ui.button(self.t("Flip")).clicked() {
                 self.flip_selection();
             }
             if ui
-                .add(egui::Button::new(RichText::new("Delete").color(pal.danger)))
+                .add(egui::Button::new(RichText::new(self.t("Delete")).color(pal.danger)))
                 .clicked()
             {
                 self.delete_selection();
@@ -680,10 +729,10 @@ impl App {
             return;
         };
         let def_name = fp.def_name.clone();
-        section_header(ui, pal, "FOOTPRINT");
+        section_header(ui, pal, &self.t("FOOTPRINT"));
 
         // Reference (undo grouped per editing session)
-        ui.label(RichText::new("Reference").size(11.5).color(pal.secondary));
+        ui.label(RichText::new(self.t("Reference")).size(11.5).color(pal.secondary));
         let wid = ui.make_persistent_id(("fp_ref", id));
         let focused = ui.memory(|m| m.focused() == Some(wid));
         let mut reference = self
@@ -708,7 +757,7 @@ impl App {
         }
 
         // Value
-        ui.label(RichText::new("Value").size(11.5).color(pal.secondary));
+        ui.label(RichText::new(self.t("Value")).size(11.5).color(pal.secondary));
         let wid = ui.make_persistent_id(("fp_val", id));
         let focused = ui.memory(|m| m.focused() == Some(wid));
         let mut value = self
@@ -733,7 +782,7 @@ impl App {
         }
 
         ui.add_space(4.0);
-        info_row(ui, pal, "Footprint", &def_name);
+        info_row(ui, pal, &self.t("Footprint"), &def_name);
 
         let (mut x, mut y) = self
             .board
@@ -779,7 +828,7 @@ impl App {
             .unwrap_or_else(|| "top".to_string());
         let (orig_rot, orig_side) = (rotation, side.clone());
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Rotation").size(12.0).color(pal.secondary));
+            ui.label(RichText::new(self.t("Rotation")).size(12.0).color(pal.secondary));
             ComboBox::from_id_salt(("fp_rot", id))
                 .selected_text(format!("{}°", rotation))
                 .width(70.0)
@@ -788,13 +837,15 @@ impl App {
                         ui.selectable_value(&mut rotation, r, format!("{}°", r));
                     }
                 });
-            ui.label(RichText::new("Side").size(12.0).color(pal.secondary));
+            ui.label(RichText::new(self.t("Side")).size(12.0).color(pal.secondary));
+            let top_text = self.t("Top");
+            let bottom_text = self.t("Bottom");
             ComboBox::from_id_salt(("fp_side", id))
-                .selected_text(if side == "top" { "Top" } else { "Bottom" })
+                .selected_text(if side == "top" { top_text.clone() } else { bottom_text.clone() })
                 .width(84.0)
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut side, "top".to_string(), "Top");
-                    ui.selectable_value(&mut side, "bottom".to_string(), "Bottom");
+                    ui.selectable_value(&mut side, "top".to_string(), top_text);
+                    ui.selectable_value(&mut side, "bottom".to_string(), bottom_text);
                 });
         });
         if rotation != orig_rot || side != orig_side {
@@ -817,7 +868,11 @@ impl App {
                             p.num,
                             p.shape,
                             if p.is_tht() {
-                                format!(" THT {:.1} mm", p.drill)
+                                crate::i18n::tf(
+                                    self.lang,
+                                    " THT {} mm",
+                                    &[&format!("{:.1}", p.drill)],
+                                )
                             } else {
                                 String::new()
                             }
@@ -828,12 +883,13 @@ impl App {
             })
             .unwrap_or_default();
         ui.add_space(4.0);
-        ui.label(RichText::new("Pads").size(11.5).color(pal.secondary));
+        ui.label(RichText::new(self.t("Pads")).size(11.5).color(pal.secondary));
         ui.label(RichText::new(pads_text).size(12.0).color(pal.text));
         tip(
             ui,
             pal,
-            "R rotate · F flip side · drag to move · Del delete",
+            self.lang,
+            &self.logical("R rotate · F flip side · drag to move · Del delete"),
         );
     }
 
@@ -872,11 +928,11 @@ impl App {
         let net = t.net.clone();
         let (x1, y1, x2, y2) = (t.x1, t.y1, t.x2, t.y2);
         let length = (x2 - x1).hypot(y2 - y1);
-        section_header(ui, pal, "TRACK");
+        section_header(ui, pal, &self.t("TRACK"));
 
         let mut new_layer = layer.clone();
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Layer").size(12.0).color(pal.secondary));
+            ui.label(RichText::new(self.t("Layer")).size(12.0).color(pal.secondary));
             ComboBox::from_id_salt(("track_layer", id))
                 .selected_text(
                     RichText::new(&layer).color(layer_color(&layer)),
@@ -898,7 +954,7 @@ impl App {
 
         let mut new_width = width;
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Width").size(12.0).color(pal.secondary));
+            ui.label(RichText::new(self.t("Width")).size(12.0).color(pal.secondary));
             ui.add(
                 DragValue::new(&mut new_width)
                     .speed(0.05)
@@ -918,7 +974,7 @@ impl App {
 
         let mut new_net = net.clone();
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Net").size(12.0).color(pal.secondary));
+            ui.label(RichText::new(self.t("Net")).size(12.0).color(pal.secondary));
             self.net_combo(ui, ("track_net", id), &mut new_net);
         });
         if new_net != net {
@@ -931,13 +987,14 @@ impl App {
         }
 
         ui.add_space(4.0);
-        info_row(ui, pal, "Length", &format!("{:.3} mm", length));
-        info_row(ui, pal, "Start", &format!("({:.3}, {:.3})", x1, y1));
-        info_row(ui, pal, "End", &format!("({:.3}, {:.3})", x2, y2));
+        info_row(ui, pal, &self.t("Length"), &format!("{:.3} mm", length));
+        info_row(ui, pal, &self.t("Start"), &format!("({:.3}, {:.3})", x1, y1));
+        info_row(ui, pal, &self.t("End"), &format!("({:.3}, {:.3})", x2, y2));
         tip(
             ui,
             pal,
-            "Drag to move · R rotates around the selection centre · Del delete",
+            self.lang,
+            &self.logical("Drag to move · R rotates around the selection centre · Del delete"),
         );
     }
 
@@ -947,7 +1004,7 @@ impl App {
         };
         let (x, y, diameter, drill) = (v.x, v.y, v.diameter, v.drill);
         let net = v.net.clone();
-        section_header(ui, pal, "VIA");
+        section_header(ui, pal, &self.t("VIA"));
 
         let (mut nx, mut ny, mut nd, mut ndr) = (x, y, diameter, drill);
         ui.horizontal(|ui| {
@@ -977,7 +1034,7 @@ impl App {
         }
 
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Diameter").size(12.0).color(pal.secondary));
+            ui.label(RichText::new(self.t("Diameter")).size(12.0).color(pal.secondary));
             ui.add(
                 DragValue::new(&mut nd)
                     .speed(0.05)
@@ -995,7 +1052,7 @@ impl App {
             });
         }
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Drill").size(12.0).color(pal.secondary));
+            ui.label(RichText::new(self.t("Drill")).size(12.0).color(pal.secondary));
             ui.add(
                 DragValue::new(&mut ndr)
                     .speed(0.05)
@@ -1015,7 +1072,7 @@ impl App {
 
         let mut new_net = net.clone();
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Net").size(12.0).color(pal.secondary));
+            ui.label(RichText::new(self.t("Net")).size(12.0).color(pal.secondary));
             self.net_combo(ui, ("via_net", id), &mut new_net);
         });
         if new_net != net {
@@ -1028,7 +1085,8 @@ impl App {
         tip(
             ui,
             pal,
-            "Vias connect the top and bottom copper layers.\nDel delete",
+            self.lang,
+            &self.logical("Vias connect the top and bottom copper layers.\nDel delete"),
         );
     }
 
@@ -1036,7 +1094,11 @@ impl App {
         let Some(p) = self.board.outline.get(i).copied() else {
             return;
         };
-        section_header(ui, pal, &format!("OUTLINE VERTEX {}", i + 1));
+        section_header(
+            ui,
+            pal,
+            &self.tf("OUTLINE VERTEX {}", &[&(i + 1).to_string()]),
+        );
         let (mut x, mut y) = (p[0], p[1]);
         let (ox, oy) = (x, y);
         ui.horizontal(|ui| {
@@ -1066,19 +1128,20 @@ impl App {
         tip(
             ui,
             pal,
-            "Drag the vertex on the canvas to reshape the board outline.\nDel removes it.",
+            self.lang,
+            &self.logical("Drag the vertex on the canvas to reshape the board outline.\nDel removes it."),
         );
     }
 
     fn nets_ui(&mut self, ui: &mut Ui) {
         let pal = self.pal();
         ui.horizontal(|ui| {
-            if primary_button(ui, &pal, "+ New Net…").clicked() {
+            if primary_button(ui, &pal, &self.t("+ New Net…")).clicked() {
                 self.new_net();
             }
             let has_active = self.active_net.is_some();
             if ui
-                .add_enabled(has_active, egui::Button::new("Rename…"))
+                .add_enabled(has_active, egui::Button::new(self.t("Rename…")))
                 .clicked()
             {
                 if let Some(nid) = self.active_net.clone() {
@@ -1094,7 +1157,7 @@ impl App {
             if ui
                 .add_enabled(
                     has_active,
-                    egui::Button::new(RichText::new("Delete").color(pal.danger)),
+                    egui::Button::new(RichText::new(self.t("Delete")).color(pal.danger)),
                 )
                 .clicked()
             {
@@ -1106,7 +1169,7 @@ impl App {
         ui.add_space(6.0);
         if self.board.nets.is_empty() {
             ui.label(
-                RichText::new("No nets yet. Create one with “+ New Net…”, then use the Net tool to assign pads.")
+                RichText::new(self.t("No nets yet. Create one with “+ New Net…”, then use the Net tool to assign pads."))
                     .size(11.5)
                     .color(pal.secondary),
             );
@@ -1120,11 +1183,12 @@ impl App {
             .collect();
         for (nid, name, count) in nets {
             let active = self.active_net.as_deref() == Some(nid.as_str());
+            let count_text = self.tf("{} pads", &[&count.to_string()]);
             let text = format!(
-                "{}{}    ({} pads)",
+                "{}{}    ({})",
                 if active { "• " } else { "   " },
                 name,
-                count
+                count_text
             );
             let resp = ui.selectable_label(active, text);
             if resp.clicked() {
@@ -1139,46 +1203,53 @@ impl App {
             }
         }
         ui.add_space(6.0);
-        ui.label(
-            RichText::new("Click a net to make it active. Double-click to rename. The active net is highlighted on the board and used for new tracks, vias and pad assignment.")
-                .size(11.0)
-                .color(pal.secondary),
+        wrapped_label(
+            ui,
+            self.lang,
+            &self.logical("Click a net to make it active. Double-click to rename. The active net is highlighted on the board and used for new tracks, vias and pad assignment."),
+            11.0,
+            pal.secondary,
         );
     }
 
     fn drc_ui(&mut self, ui: &mut Ui) {
         let pal = self.pal();
-        if primary_button(ui, &pal, "Run DRC  (F9)").clicked() {
+        let run_label = format!("{}  (F9)", self.t("Run DRC"));
+        if primary_button(ui, &pal, &run_label).clicked() {
             self.run_drc();
         }
         ui.add_space(6.0);
         let Some(issues) = self.drc_issues.clone() else {
-            ui.label(RichText::new("Not run yet").size(12.0).color(pal.secondary));
+            ui.label(RichText::new(self.t("Not run yet")).size(12.0).color(pal.secondary));
             tip(
                 ui,
                 &pal,
-                "DRC checks track width, clearance, hole size, edge clearance, open nets and shorts.",
+                self.lang,
+                &self.logical("DRC checks track width, clearance, hole size, edge clearance, open nets and shorts."),
             );
             return;
         };
         let (e, w) = drc::summarize(&issues);
-        let mut summary = format!(
-            "{} error{} · {} warning{}",
-            e,
-            if e == 1 { "" } else { "s" },
-            w,
-            if w == 1 { "" } else { "s" }
-        );
+        let summary_key = if e <= 1 && w <= 1 {
+            "{} error · {} warning"
+        } else {
+            "{} errors · {} warnings"
+        };
+        let mut summary = self.tf_logical(summary_key, &[&e.to_string(), &w.to_string()]);
         if self.drc_stale {
-            summary.push_str("  ·  out of date");
+            summary.push_str("  ·  ");
+            summary.push_str(&self.logical("out of date"));
         }
+        let summary = crate::i18n::wrap_for(ui, self.lang, &summary, ui.available_width(), 12.5);
         ui.label(RichText::new(summary).strong().size(12.5).color(pal.text));
         ui.add_space(4.0);
         if issues.is_empty() {
-            ui.label(
-                RichText::new("No problems found. The board passes all design rules.")
-                    .size(11.5)
-                    .color(pal.secondary),
+            wrapped_label(
+                ui,
+                self.lang,
+                &self.logical("No problems found. The board passes all design rules."),
+                11.5,
+                pal.secondary,
             );
             return;
         }
@@ -1188,9 +1259,13 @@ impl App {
                 Severity::Error => Color32::from_rgb(0xe0, 0x52, 0x52),
                 Severity::Warning => Color32::from_rgb(0xd9, 0x9a, 0x2b),
             };
-            let text = RichText::new(format!("{}  ·  {}", issue.rule.to_uppercase(), issue.message))
-                .size(12.0)
-                .color(color);
+            let logical = format!(
+                "{}  ·  {}",
+                issue.rule.to_uppercase(),
+                crate::i18n::issue_message_logical(self.lang, issue)
+            );
+            let text = crate::i18n::wrap_for(ui, self.lang, &logical, ui.available_width(), 12.0);
+            let text = RichText::new(text).size(12.0).color(color);
             let resp = ui.add(egui::Label::new(text).sense(Sense::click()).wrap());
             if resp.clicked() {
                 click = Some(i);
@@ -1211,25 +1286,23 @@ impl App {
             Unit::Mm => format!("X {:.2}  Y {:.2} mm", cx, cy),
             Unit::Mil => format!("X {:.1}  Y {:.1} mil", cx / 0.0254, cy / 0.0254),
         };
-        let grid = match self.unit {
-            Unit::Mm => format!(
-                "Grid: {} mm{}",
-                fmt_g(self.grid_mm),
-                if self.snap_enabled { "" } else { " (off)" }
-            ),
-            Unit::Mil => format!(
-                "Grid: {} mil{}",
-                fmt_g(self.grid_mm / 0.0254),
-                if self.snap_enabled { "" } else { " (off)" }
-            ),
+        let off = if self.snap_enabled {
+            String::new()
+        } else {
+            self.t(" (off)")
         };
-        let layer = format!("Layer: {}", self.current_layer);
-        let net = format!("Net: {}", self.board.net_name(self.active_net.as_deref()));
+        let grid = match self.unit {
+            Unit::Mm => self.tf("Grid: {} mm{}", &[&fmt_g(self.grid_mm), &off]),
+            Unit::Mil => self.tf("Grid: {} mil{}", &[&fmt_g(self.grid_mm / 0.0254), &off]),
+        };
+        let layer = self.tf("Layer: {}", &[&self.current_layer]);
+        let net_name = self.board.net_name(self.active_net.as_deref());
+        let net = self.tf("Net: {}", &[&net_name]);
         let drc_text = match &self.drc_issues {
             Some(issues) => {
                 let (e, w) = drc::summarize(issues);
                 if e == 0 && w == 0 {
-                    "DRC: clean".to_string()
+                    self.t("DRC: clean")
                 } else {
                     format!(
                         "DRC: {}E · {}W{}",

@@ -20,17 +20,46 @@ impl Severity {
     }
 }
 
+/// A copper object referenced by an issue (used for localized messages in the UI).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DrcItem {
+    Pad { reference: String, pad: String },
+    Track,
+    Via,
+}
+
+/// Structured issue data so the UI can render the message in any language.
+#[derive(Clone, Debug, PartialEq)]
+pub enum IssueDetail {
+    TrackWidth { width: f64, min: f64 },
+    ViaDrill { drill: f64, min: f64 },
+    PadDrill { reference: String, pad: String, drill: f64, min: f64 },
+    NoOutline,
+    OutsideOutline,
+    EdgeClearance { dist: f64, min: f64 },
+    Clearance { dist: f64, min: f64, a: DrcItem, b: DrcItem },
+    Short { nets: Vec<String> },
+    OpenNet { name: String, groups: usize },
+    TrackNoNet,
+    ViaNoNet,
+}
+
 #[derive(Clone, Debug)]
 pub struct Issue {
     pub severity: Severity,
     pub rule: &'static str,
     pub message: String,
+    pub detail: IssueDetail,
     pub x: f64,
     pub y: f64,
     pub items: Vec<String>,
 }
 
 fn item_label(item: &CopperItem, board: &Board) -> String {
+    item_ref(item, board).label()
+}
+
+fn item_ref(item: &CopperItem, board: &Board) -> DrcItem {
     match item.kind {
         ItemKind::Pad => {
             let reference = item
@@ -39,10 +68,23 @@ fn item_label(item: &CopperItem, board: &Board) -> String {
                 .and_then(|id| board.footprint(id))
                 .map(|f| f.reference.clone())
                 .unwrap_or_else(|| "?".to_string());
-            format!("Pad {}.{}", reference, item.pad_num.as_deref().unwrap_or("?"))
+            DrcItem::Pad {
+                reference,
+                pad: item.pad_num.clone().unwrap_or_else(|| "?".to_string()),
+            }
         }
-        ItemKind::Track => "Track".to_string(),
-        ItemKind::Via => "Via".to_string(),
+        ItemKind::Track => DrcItem::Track,
+        ItemKind::Via => DrcItem::Via,
+    }
+}
+
+impl DrcItem {
+    pub fn label(&self) -> String {
+        match self {
+            DrcItem::Pad { reference, pad } => format!("Pad {}.{}", reference, pad),
+            DrcItem::Track => "Track".to_string(),
+            DrcItem::Via => "Via".to_string(),
+        }
     }
 }
 
@@ -70,6 +112,7 @@ pub fn run_drc(board: &Board) -> Vec<Issue> {
                     "Track width {:.3} mm is below minimum {:.3} mm",
                     t.width, rules.min_width
                 ),
+                detail: IssueDetail::TrackWidth { width: t.width, min: rules.min_width },
                 x: (t.x1 + t.x2) / 2.0,
                 y: (t.y1 + t.y2) / 2.0,
                 items: vec![format!("track:{}", t.id)],
@@ -87,6 +130,7 @@ pub fn run_drc(board: &Board) -> Vec<Issue> {
                     "Via drill {:.3} mm is below minimum {:.3} mm",
                     v.drill, rules.min_hole
                 ),
+                detail: IssueDetail::ViaDrill { drill: v.drill, min: rules.min_hole },
                 x: v.x,
                 y: v.y,
                 items: vec![format!("via:{}", v.id)],
@@ -107,6 +151,12 @@ pub fn run_drc(board: &Board) -> Vec<Issue> {
                         "Pad {}.{} drill {:.3} mm is below minimum {:.3} mm",
                         fp.reference, pad.num, pad.drill, rules.min_hole
                     ),
+                    detail: IssueDetail::PadDrill {
+                        reference: fp.reference.clone(),
+                        pad: pad.num.clone(),
+                        drill: pad.drill,
+                        min: rules.min_hole,
+                    },
                     x,
                     y,
                     items: vec![format!("pad:{}:{}", fp.id, pad.num)],
@@ -121,6 +171,7 @@ pub fn run_drc(board: &Board) -> Vec<Issue> {
             severity: Severity::Warning,
             rule: "outline",
             message: "Board outline is not defined".to_string(),
+            detail: IssueDetail::NoOutline,
             x: 0.0,
             y: 0.0,
             items: Vec::new(),
@@ -130,18 +181,25 @@ pub fn run_drc(board: &Board) -> Vec<Issue> {
                 let dist = geometry::boundary_distance(&item.geom, outline);
                 let covered = geometry::polygon_covers(outline, &item.geom);
                 if !covered || dist < rules.edge_clearance - 1e-9 {
-                    let msg = if !covered {
-                        "Copper extends outside the board outline".to_string()
+                    let (msg, detail) = if !covered {
+                        (
+                            "Copper extends outside the board outline".to_string(),
+                            IssueDetail::OutsideOutline,
+                        )
                     } else {
-                        format!(
-                            "Copper is {:.3} mm from the board edge (minimum {:.3} mm)",
-                            dist, rules.edge_clearance
+                        (
+                            format!(
+                                "Copper is {:.3} mm from the board edge (minimum {:.3} mm)",
+                                dist, rules.edge_clearance
+                            ),
+                            IssueDetail::EdgeClearance { dist, min: rules.edge_clearance },
                         )
                     };
                     issues.push(Issue {
                         severity: Severity::Error,
                         rule: "edge",
                         message: msg,
+                        detail,
                         x: item.center.0,
                         y: item.center.1,
                         items: vec![item.key.clone()],
@@ -181,6 +239,12 @@ pub fn run_drc(board: &Board) -> Vec<Issue> {
                         item_label(a, board),
                         item_label(b, board)
                     ),
+                    detail: IssueDetail::Clearance {
+                        dist: d,
+                        min: min_clr,
+                        a: item_ref(a, board),
+                        b: item_ref(b, board),
+                    },
                     x: (pa.0 + pb.0) / 2.0,
                     y: (pa.1 + pb.1) / 2.0,
                     items: vec![a.key.clone(), b.key.clone()],
@@ -207,6 +271,7 @@ pub fn run_drc(board: &Board) -> Vec<Issue> {
             severity: Severity::Error,
             rule: "short",
             message: format!("Short circuit: nets {} are connected together", names.join(", ")),
+            detail: IssueDetail::Short { nets: names.clone() },
             x: cx,
             y: cy,
             items: short_items,
@@ -231,6 +296,7 @@ pub fn run_drc(board: &Board) -> Vec<Issue> {
             severity: Severity::Error,
             rule: "open",
             message: format!("Open net '{}': {} unconnected pad groups", name, groups),
+            detail: IssueDetail::OpenNet { name: name.clone(), groups },
             x,
             y,
             items: Vec::new(),
@@ -244,6 +310,7 @@ pub fn run_drc(board: &Board) -> Vec<Issue> {
                 severity: Severity::Warning,
                 rule: "net",
                 message: "Track is not assigned to a net".to_string(),
+                detail: IssueDetail::TrackNoNet,
                 x: (t.x1 + t.x2) / 2.0,
                 y: (t.y1 + t.y2) / 2.0,
                 items: vec![format!("track:{}", t.id)],
@@ -256,6 +323,7 @@ pub fn run_drc(board: &Board) -> Vec<Issue> {
                 severity: Severity::Warning,
                 rule: "net",
                 message: "Via is not assigned to a net".to_string(),
+                detail: IssueDetail::ViaNoNet,
                 x: v.x,
                 y: v.y,
                 items: vec![format!("via:{}", v.id)],

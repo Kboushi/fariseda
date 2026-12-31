@@ -173,28 +173,105 @@ pub fn system_dark() -> bool {
         .unwrap_or(false)
 }
 
-pub fn install_fonts(ctx: &Context) {
+/// Find a Hiragino Kaku Gothic file (the macOS file names use NFD kana).
+fn japanese_font_path() -> Option<std::path::PathBuf> {
+    let dir = std::fs::read_dir("/System/Library/Fonts").ok()?;
+    for entry in dir.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.contains("W3.ttc") && name.contains('角') {
+            return Some(entry.path());
+        }
+    }
+    None
+}
+
+/// Install UI fonts. Language-specific fonts are placed right after SF so that
+/// han characters use the Japanese face in ja and the Simplified Chinese face in zh,
+/// and shaped Arabic presentation forms resolve to an Arabic face.
+pub fn install_fonts(ctx: &Context, lang: crate::i18n::Lang) {
+    use crate::i18n::Lang;
     let mut fonts = FontDefinitions::default();
+    let mut prop: Vec<String> = Vec::new();
+    let mut mono: Vec<String> = Vec::new();
+
     if let Ok(bytes) = std::fs::read("/System/Library/Fonts/SFNS.ttf") {
         fonts
             .font_data
             .insert("SF".to_owned(), FontData::from_owned(bytes));
-        fonts
-            .families
-            .entry(FontFamily::Proportional)
-            .or_default()
-            .insert(0, "SF".to_owned());
+        prop.insert(0, "SF".to_owned());
     }
     if let Ok(bytes) = std::fs::read("/System/Library/Fonts/SFNSMono.ttf") {
         fonts
             .font_data
             .insert("SFMono".to_owned(), FontData::from_owned(bytes));
-        fonts
-            .families
-            .entry(FontFamily::Monospace)
-            .or_default()
-            .insert(0, "SFMono".to_owned());
+        mono.insert(0, "SFMono".to_owned());
     }
+
+    let zh_candidates = [
+        ("HiraginoSansGB", "/System/Library/Fonts/Hiragino Sans GB.ttc".to_string()),
+    ];
+    let ja_candidates = [
+        ("HiraginoKaku", japanese_font_path()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|| "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc".to_string())),
+    ];
+    let ar_candidates = [
+        ("SFArabic", "/System/Library/Fonts/SFArabic.ttf".to_string()),
+        ("GeezaPro", "/System/Library/Fonts/GeezaPro.ttc".to_string()),
+    ];
+    let last_resort = ("ArialUnicode", "/System/Library/Fonts/Supplemental/Arial Unicode.ttf".to_string());
+
+    let mut order: Vec<(&str, &str)> = Vec::new();
+    let zh = zh_candidates.iter().map(|(n, p)| (*n, p.as_str())).collect::<Vec<_>>();
+    let ja = ja_candidates.iter().map(|(n, p)| (*n, p.as_str())).collect::<Vec<_>>();
+    let ar = ar_candidates.iter().map(|(n, p)| (*n, p.as_str())).collect::<Vec<_>>();
+    match lang {
+        Lang::Zh => {
+            order.extend(zh.iter().copied());
+            order.extend(ja.iter().copied());
+            order.extend(ar.iter().copied());
+        }
+        Lang::Ja => {
+            order.extend(ja.iter().copied());
+            order.extend(zh.iter().copied());
+            order.extend(ar.iter().copied());
+        }
+        Lang::Ar => {
+            order.extend(ar.iter().copied());
+            order.extend(zh.iter().copied());
+            order.extend(ja.iter().copied());
+        }
+        _ => {
+            order.extend(zh.iter().copied());
+            order.extend(ja.iter().copied());
+            order.extend(ar.iter().copied());
+        }
+    }
+    order.push((last_resort.0, last_resort.1.as_str()));
+
+    for (name, path) in order {
+        if prop.iter().any(|n| n == name) {
+            continue;
+        }
+        if let Ok(bytes) = std::fs::read(path) {
+            fonts
+                .font_data
+                .insert(name.to_owned(), FontData::from_owned(bytes));
+            prop.push(name.to_owned());
+            mono.push(name.to_owned());
+        }
+    }
+
+    fonts
+        .families
+        .entry(FontFamily::Proportional)
+        .or_default()
+        .splice(0..0, prop);
+    fonts
+        .families
+        .entry(FontFamily::Monospace)
+        .or_default()
+        .splice(0..0, mono);
     ctx.set_fonts(fonts);
 }
 

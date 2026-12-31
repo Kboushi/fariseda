@@ -413,7 +413,7 @@ impl App {
             let obj = self.hit_copper(wx, wy, &[]);
             if let Some(obj) = obj {
                 let Some(net) = obj.net.clone() else {
-                    self.set_status("That pad has no net — assign one first (Net tool or Nets panel).");
+                    self.set_status(self.t("That pad has no net — assign one first (Net tool or Nets panel)."));
                     return;
                 };
                 self.set_active_net(Some(net.clone()));
@@ -444,7 +444,7 @@ impl App {
                 });
             } else {
                 let Some(net) = self.active_net.clone() else {
-                    self.set_status("Select a net in the Nets panel, or click a pad that has a net.");
+                    self.set_status(self.t("Select a net in the Nets panel, or click a pad that has a net."));
                     return;
                 };
                 let anchor = self.snap(wx, wy);
@@ -524,7 +524,7 @@ impl App {
             })
         });
         if self.active_net.is_none() {
-            self.set_status("Via placed without a net — select a net first to route through vias.");
+            self.set_status(self.t("Via placed without a net — select a net first to route through vias."));
         }
     }
 
@@ -533,7 +533,7 @@ impl App {
             return;
         };
         let Some(active) = self.active_net.clone() else {
-            self.set_status("Create or select a net in the Nets panel first.");
+            self.set_status(self.t("Create or select a net in the Nets panel first."));
             return;
         };
         let current = self.board.pad_net(&hit.fp_id, &hit.pad_num);
@@ -545,10 +545,10 @@ impl App {
             .unwrap_or_else(|| "?".to_string());
         if current.as_deref() == Some(active.as_str()) {
             self.apply_edit(|b| b.set_pad_net(&hit.fp_id, &hit.pad_num, None));
-            self.set_status(format!("Removed {}.{} from {}", ref_name, hit.pad_num, net_name));
+            self.set_status(self.tf("Removed {}.{} from {}", &[&ref_name, &hit.pad_num, &net_name]));
         } else {
             self.apply_edit(|b| b.set_pad_net(&hit.fp_id, &hit.pad_num, Some(&active)));
-            self.set_status(format!("Assigned {}.{} to {}", ref_name, hit.pad_num, net_name));
+            self.set_status(self.tf("Assigned {}.{} to {}", &[&ref_name, &hit.pad_num, &net_name]));
         }
     }
 
@@ -571,9 +571,9 @@ impl App {
         );
         let label = format!("{} ({})", fp.reference, def_name);
         self.apply_edit(|b| b.footprints.push(fp));
-        self.set_status(format!(
-            "Placed {} at {:.2}, {:.2} mm",
-            label, pt.0, pt.1
+        self.set_status(self.tf(
+            "Placed {} at {}, {} mm",
+            &[&label, &format!("{:.2}", pt.0), &format!("{:.2}", pt.1)],
         ));
     }
 
@@ -611,7 +611,7 @@ impl App {
             Some((a, None)) => {
                 self.canvas.measure = Some((a, Some(pt)));
                 let d = (pt.0 - a.0).hypot(pt.1 - a.1);
-                self.set_status(format!("Distance: {:.3} mm", d));
+                self.set_status(self.tf("Distance: {} mm", &[&format!("{:.3}", d)]));
             }
             Some(_) => {
                 self.canvas.measure = Some((pt, None));
@@ -1408,13 +1408,18 @@ impl App {
 
     // ------------------------------------------------------------ preview widgets
 
-    pub fn paint_footprint_preview(painter: &Painter, rect: Rect, def_name: Option<&str>) {
+    pub fn paint_footprint_preview(
+        painter: &Painter,
+        rect: Rect,
+        def_name: Option<&str>,
+        lang: crate::i18n::Lang,
+    ) {
         painter.rect_filled(rect, 6.0, CANVAS_BG);
         let Some(name) = def_name else {
             painter.text(
                 rect.center(),
                 Align2::CENTER_CENTER,
-                "Select a footprint",
+                crate::i18n::t(lang, "Select a footprint"),
                 FontId::proportional(12.0),
                 Color32::from_rgb(0x7a, 0x82, 0x8c),
             );
